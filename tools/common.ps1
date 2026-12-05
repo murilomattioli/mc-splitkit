@@ -1,0 +1,461 @@
+# MC SplitKit - funções compartilhadas (instalador e painel)
+$ErrorActionPreference = 'Stop'
+
+$Script:KitVersao = '0.1.0'
+$Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
+$Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
+
+# Mods fixos para Minecraft 26.3 (Fabric). Fonte: Modrinth.
+$Script:Mods = @(
+  @{ Nome = 'Fabric API'; Prefixo = 'fabric-api-';                      Arquivo = 'fabric-api-0.168.0+26.3.jar';                       Url = 'https://cdn.modrinth.com/data/P7dR8mSH/versions/MkVuWdxf/fabric-api-0.168.0%2B26.3.jar' },
+  @{ Nome = 'YACL';       Prefixo = 'yet_another_config_lib_v3-';       Arquivo = 'yet_another_config_lib_v3-3.9.7+26.3-fabric.jar';    Url = 'https://cdn.modrinth.com/data/1eAoo2KR/versions/s9SjoFu1/yet_another_config_lib_v3-3.9.7%2B26.3-fabric.jar' },
+  @{ Nome = 'Controlify'; Prefixo = 'controlify-';                      Arquivo = 'controlify-3.5.3+mc26.3-universal.jar';              Url = 'https://cdn.modrinth.com/data/DOUdJVEm/versions/fo76vL20/controlify-3.5.3%2Bmc26.3-universal.jar' }
+)
+
+function Get-PastaMinecraft {
+  # TLauncher guarda a pasta do jogo em tlauncher-2.0.properties; o launcher oficial usa %APPDATA%\.minecraft.
+  $tl = Join-Path $env:APPDATA '.tlauncher\tlauncher-2.0.properties'
+  if (Test-Path $tl) {
+    $linha = Get-Content $tl -Encoding UTF8 | Where-Object { $_ -match '^minecraft\.gamedir=' } | Select-Object -First 1
+    if ($linha) {
+      $p = ($linha -replace '^minecraft\.gamedir=', '') -replace '\\:', ':' -replace '\\\\', '\'
+      if (Test-Path $p) { return $p }
+    }
+  }
+  return (Join-Path $env:APPDATA '.minecraft')
+}
+
+function Get-PastaControlify([string]$mc) { Join-Path $mc 'config\controlify' }
+
+function Read-KitConfig {
+  $padrao = [ordered]@{
+    perfis = @(
+      [ordered]@{ nome = 'ElDiamba'; usaSavesPadrao = $true },
+      [ordered]@{ nome = 'Jogador2'; usaSavesPadrao = $false }
+    )
+    jogadores = @(
+      [ordered]@{ nome = 'ElDiamba'; teclado = $true;  controle = '' },
+      [ordered]@{ nome = 'Jogador2'; teclado = $false; controle = '' }
+    )
+    organizarJanelas = $true
+    divisao = 'vertical'
+    telaCheia = $true
+    travarMouse = $true
+    monitorJ1 = 0
+    monitorJ2 = 1
+    versao = 'Fabric 26.3'
+  }
+  if (Test-Path $Script:KitConfig) {
+    try {
+      $c = Get-Content $Script:KitConfig -Raw -Encoding UTF8 | ConvertFrom-Json
+      for ($i = 0; $i -lt $c.jogadores.Count; $i++) {
+        if (-not $c.jogadores[$i].PSObject.Properties['nome'] -or -not $c.jogadores[$i].nome) {
+          $c.jogadores[$i] | Add-Member -Force -NotePropertyName nome -NotePropertyValue $(if ($i -eq 0) { 'ElDiamba' } else { "Jogador$($i+1)" })
+        }
+      }
+      if (-not $c.PSObject.Properties['perfis'] -or -not $c.perfis -or $c.perfis.Count -eq 0) {
+        $lista = @()
+        for ($i = 0; $i -lt $c.jogadores.Count; $i++) {
+          $n = [string]$c.jogadores[$i].nome
+          if (-not ($lista | Where-Object { $_.nome -eq $n })) {
+            $lista += [pscustomobject]@{ nome = $n; usaSavesPadrao = ($i -eq 0) }
+          }
+        }
+        $c | Add-Member -Force -NotePropertyName perfis -NotePropertyValue $lista
+      }
+      if (-not $c.PSObject.Properties['divisao'] -or -not $c.divisao) { $c | Add-Member -Force -NotePropertyName divisao -NotePropertyValue 'vertical' }
+      if (-not $c.PSObject.Properties['telaCheia']) { $c | Add-Member -Force -NotePropertyName telaCheia -NotePropertyValue $true }
+      if (-not $c.PSObject.Properties['travarMouse']) { $c | Add-Member -Force -NotePropertyName travarMouse -NotePropertyValue $true }
+      if (-not $c.PSObject.Properties['monitorJ1']) { $c | Add-Member -Force -NotePropertyName monitorJ1 -NotePropertyValue 0 }
+      if (-not $c.PSObject.Properties['monitorJ2']) { $c | Add-Member -Force -NotePropertyName monitorJ2 -NotePropertyValue 1 }
+      if (-not $c.PSObject.Properties['versao'] -or -not $c.versao) { $c | Add-Member -Force -NotePropertyName versao -NotePropertyValue 'Fabric 26.3' }
+      return $c
+    } catch { }
+  }
+  return ([pscustomobject]$padrao | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
+}
+
+function Save-KitConfig($cfg) {
+  New-Item -ItemType Directory -Force -Path $Script:KitDir | Out-Null
+  [IO.File]::WriteAllText($Script:KitConfig, ($cfg | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+}
+
+function Test-Kit($cfg) {
+  # Regra: no máximo um jogador com teclado e mouse; o mesmo controle não pode ir para dois jogadores.
+  $erros = @()
+  $comTeclado = @($cfg.jogadores | Where-Object { $_.teclado }).Count
+  if ($comTeclado -gt 1) { $erros += 'Só um jogador pode usar teclado e mouse.' }
+  if ($cfg.jogadores[0].nome -eq $cfg.jogadores[1].nome) { $erros += 'Jogador 1 e Jogador 2 precisam de perfis diferentes.' }
+  $ctrls = @($cfg.jogadores | Where-Object { $_.controle } | ForEach-Object { $_.controle })
+  if ($ctrls.Count -ne @($ctrls | Select-Object -Unique).Count) { $erros += 'O mesmo controle está em dois jogadores.' }
+  for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
+    $j = $cfg.jogadores[$i]
+    if (-not $j.teclado -and -not $j.controle) { $erros += "Jogador $($i+1) está sem teclado e sem controle." }
+  }
+  if ($cfg.divisao -eq 'monitores') {
+    $mons = @(Get-MonitoresDisponiveis)
+    if ($mons.Count -lt 2) { $erros += 'Modo por monitor precisa de 2 monitores conectados.' }
+    elseif ([int]$cfg.monitorJ1 -eq [int]$cfg.monitorJ2) { $erros += 'Escolha monitores diferentes para Jogador 1 e Jogador 2.' }
+  }
+  return $erros
+}
+
+function Get-MonitoresDisponiveis {
+  Add-Type -AssemblyName System.Windows.Forms
+  $telas = @([Windows.Forms.Screen]::AllScreens | Sort-Object @{ Expression = { -not $_.Primary } }, DeviceName)
+  $lista = @()
+  for ($i = 0; $i -lt $telas.Count; $i++) {
+    $t = $telas[$i]
+    $tag = $(if ($t.Primary) { 'Principal - ' } else { '' })
+    $lista += [pscustomobject]@{
+      Indice      = $i
+      DeviceName  = $t.DeviceName
+      Principal   = $t.Primary
+      Bounds      = $t.Bounds
+      WorkingArea = $t.WorkingArea
+      Rotulo      = "Monitor $($i + 1) ($tag$($t.Bounds.Width)x$($t.Bounds.Height))"
+    }
+  }
+  return $lista
+}
+
+function Get-RetangulosJogadores($cfg) {
+  $mons = @(Get-MonitoresDisponiveis)
+  $semBorda = [bool]$cfg.telaCheia
+  $idx1 = [Math]::Min([Math]::Max([int]$cfg.monitorJ1, 0), $mons.Count - 1)
+  $idx2 = [Math]::Min([Math]::Max([int]$cfg.monitorJ2, 0), $mons.Count - 1)
+  if ($cfg.divisao -eq 'monitores' -and $mons.Count -ge 2) {
+    $a1 = $(if ($semBorda) { $mons[$idx1].Bounds } else { $mons[$idx1].WorkingArea })
+    $a2 = $(if ($semBorda) { $mons[$idx2].Bounds } else { $mons[$idx2].WorkingArea })
+    return @(
+      [pscustomobject]@{ X = $a1.X; Y = $a1.Y; Width = $a1.Width; Height = $a1.Height },
+      [pscustomobject]@{ X = $a2.X; Y = $a2.Y; Width = $a2.Width; Height = $a2.Height }
+    )
+  }
+  $area = $(if ($semBorda) { $mons[$idx1].Bounds } else { $mons[$idx1].WorkingArea })
+  $horiz = ($cfg.divisao -eq 'horizontal')
+  $w = $(if ($horiz) { [int]$area.Width } else { [int]($area.Width / 2) })
+  $h = $(if ($horiz) { [int]($area.Height / 2) } else { [int]$area.Height })
+  return @(
+    [pscustomobject]@{ X = $area.X; Y = $area.Y; Width = $w; Height = $h },
+    [pscustomobject]@{ X = $(if ($horiz) { $area.X } else { $area.X + $w }); Y = $(if ($horiz) { $area.Y + $h } else { $area.Y }); Width = $w; Height = $h }
+  )
+}
+
+function Read-JsonArquivo([string]$p) {
+  if (-not (Test-Path $p)) { return $null }
+  return (Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+
+function Write-JsonArquivo([string]$p, $obj) {
+  if (Test-Path $p) { Copy-Item $p "$p.kitbak" -Force }
+  [IO.File]::WriteAllText($p, ($obj | ConvertTo-Json -Depth 30), [Text.UTF8Encoding]::new($false))
+}
+
+function Get-ControlesConhecidos([string]$mc) {
+  # O Controlify registra cada controle já visto em controlify.json -> devices { uid: { name, last_seen } }
+  $shared = Read-JsonArquivo (Join-Path (Get-PastaControlify $mc) 'controlify.json')
+  $lista = @()
+  if ($shared -and $shared.devices) {
+    foreach ($p in $shared.devices.PSObject.Properties) {
+      $lista += [pscustomobject]@{ Uid = $p.Name; Nome = [string]$p.Value.name; Visto = [int64]$p.Value.last_seen }
+    }
+  }
+  return ($lista | Sort-Object Visto -Descending)
+}
+
+function Get-PerfisControlify([string]$mc) {
+  $dir = Get-PastaControlify $mc
+  if (-not (Test-Path $dir)) { return @() }
+  Get-ChildItem $dir -Filter 'profile-*.json' | Where-Object { $_.Name -match '^profile-(\d+)\.json$' } |
+    ForEach-Object { [pscustomobject]@{ Indice = [int]$Matches[1]; Caminho = $_.FullName } } | Sort-Object Indice
+}
+
+function Set-ControlesNoControlify([string]$mc, $cfg) {
+  # Jogador 1 = primeiro jogo aberto = perfil preferido; Jogador 2 = próximo perfil livre.
+  $dir = Get-PastaControlify $mc
+  $sharedPath = Join-Path $dir 'controlify.json'
+  $shared = Read-JsonArquivo $sharedPath
+  if (-not $shared) { return 'Abra o jogo uma vez com o kit instalado para o Controlify criar a configuração.' }
+
+  $perfis = @(Get-PerfisControlify $mc)
+  while ($perfis.Count -lt $cfg.jogadores.Count) {
+    # Cria o perfil que falta copiando o primeiro, sem controle definido.
+    if ($perfis.Count -eq 0) { return 'O Controlify ainda não criou o perfil do Jogador 1. Abra o jogo uma vez.' }
+    $novo = ($perfis | Measure-Object Indice -Maximum).Maximum + 1
+    $base = Read-JsonArquivo $perfis[0].Caminho
+    $base.PSObject.Properties.Remove('controller_uid')
+    if ($base.PSObject.Properties['name']) { $base.name = "Jogador $($perfis.Count + 1)" }
+    Write-JsonArquivo (Join-Path $dir "profile-$novo.json") $base
+    $perfis = @(Get-PerfisControlify $mc)
+  }
+
+  for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
+    $j = $cfg.jogadores[$i]; $p = $perfis[$i]
+    $obj = Read-JsonArquivo $p.Caminho
+    $uid = $(if ($j.controle) { $j.controle } else { '__sem_controle__' })
+    if ($obj.PSObject.Properties['controller_uid']) { $obj.controller_uid = $uid }
+    else { $obj | Add-Member -NotePropertyName controller_uid -NotePropertyValue $uid }
+    if ($obj.PSObject.Properties['name']) { $obj.name = "Jogador $($i+1)" }
+    else { $obj | Add-Member -NotePropertyName name -NotePropertyValue "Jogador $($i+1)" }
+    Write-JsonArquivo $p.Caminho $obj
+  }
+
+  # Controle funciona com a janela fora de foco; teclado e controle juntos no mesmo jogador.
+  $g = $shared.global
+  foreach ($par in @(@('out_of_focus_input', $true), @('mixed_input', $true), @('preferred_profile', ($perfis[0].Indice - 1)), @('show_splitscreen_ad', $false))) {
+    if ($g.PSObject.Properties[$par[0]]) { $g.($par[0]) = $par[1] } else { $g | Add-Member -NotePropertyName $par[0] -NotePropertyValue $par[1] }
+  }
+  Write-JsonArquivo $sharedPath $shared
+  return $null
+}
+
+function Set-OpcaoMinecraft([string]$mc, [string]$chave, [string]$valor) {
+  $p = Join-Path $mc 'options.txt'
+  $linhas = @(); if (Test-Path $p) { $linhas = @(Get-Content $p -Encoding UTF8) }
+  $achou = $false
+  $linhas = $linhas | ForEach-Object { if ($_ -like "${chave}:*") { $achou = $true; "${chave}:$valor" } else { $_ } }
+  if (-not $achou) { $linhas += "${chave}:$valor" }
+  [IO.File]::WriteAllLines($p, [string[]]$linhas, [Text.UTF8Encoding]::new($false))
+}
+
+function Get-OfflineUuid([string]$nome) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes("OfflinePlayer:$nome")
+  $hash = [Security.Cryptography.MD5]::Create().ComputeHash($bytes)
+  $hash[6] = ($hash[6] -band 0x0F) -bor 0x30
+  $hash[8] = ($hash[8] -band 0x3F) -bor 0x80
+  return ([BitConverter]::ToString($hash) -replace '-', '').ToLower()
+}
+
+function Test-RegraBiblioteca($lib) {
+  if (-not $lib.rules) { return $true }
+  $ok = $false
+  foreach ($r in $lib.rules) {
+    $bate = $true
+    if ($r.os -and $r.os.name -and $r.os.name -ne 'windows') { $bate = $false }
+    if ($bate) { $ok = ($r.action -eq 'allow') }
+  }
+  return $ok
+}
+
+function Resolve-CaminhoBiblioteca([string]$libsDir, $lib) {
+  $rel = $null
+  if ($lib.downloads -and $lib.downloads.artifact -and $lib.downloads.artifact.path) { $rel = $lib.downloads.artifact.path }
+  elseif ($lib.artifact -and $lib.artifact.path) { $rel = $lib.artifact.path }
+  elseif ($lib.name) {
+    $p = $lib.name -split ':'
+    if ($p.Count -ge 3) {
+      $grp = $p[0] -replace '\.', '/'
+      $art = $p[1]; $ver = $p[2]
+      $cls = $(if ($p.Count -ge 4) { "-$($p[3])" } else { '' })
+      $rel = "$grp/$art/$ver/$art-$ver$cls.jar"
+    }
+  }
+  if (-not $rel) { return $null }
+  $full = Join-Path $libsDir ($rel -replace '/', '\')
+  if (Test-Path $full) { return $full }
+  return $null
+}
+
+function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
+  $p = $cfg.perfis | Where-Object { $_.nome -eq $nome } | Select-Object -First 1
+  if ($p -and $p.usaSavesPadrao) { return $mc }
+  $seguro = ($nome -replace '[\\/:*?"<>|]', '_')
+  $dir = Join-Path $Script:KitDir "perfis\$seguro"
+  New-Item -ItemType Directory -Force -Path (Join-Path $dir 'saves') | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $dir 'logs')  | Out-Null
+  foreach ($sub in @('mods', 'config', 'resourcepacks', 'shaderpacks')) {
+    $orig = Join-Path $mc $sub
+    $dest = Join-Path $dir $sub
+    if ((Test-Path $orig) -and -not (Test-Path $dest)) {
+      cmd /c mklink /J "`"$dest`"" "`"$orig`"" | Out-Null
+    }
+  }
+  $optOrig = Join-Path $mc 'options.txt'
+  $optDest = Join-Path $dir 'options.txt'
+  if ((Test-Path $optOrig) -and -not (Test-Path $optDest)) {
+    Copy-Item $optOrig $optDest -Force
+  }
+  Set-OpcaoMinecraft $dir 'pauseOnLostFocus' 'false'
+  Set-OpcaoMinecraft $dir 'inactivityFpsLimit' '"minimized"'
+  return $dir
+}
+
+function Get-VersoesInstaladas([string]$mc) {
+  $vDir = Join-Path $mc 'versions'
+  if (-not (Test-Path $vDir)) { return @() }
+  Get-ChildItem $vDir -Directory | Where-Object { Test-Path (Join-Path $_.FullName "$($_.Name).json") } |
+    Sort-Object LastWriteTime -Descending | ForEach-Object { $_.Name }
+}
+
+function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
+  if (-not $versao) { $versao = $(if ($cfg.versao) { [string]$cfg.versao } else { 'Fabric 26.3' }) }
+  $verDir = Join-Path $mc "versions\$versao"
+  $verJson = Join-Path $verDir "$versao.json"
+  if (-not (Test-Path $verJson)) { throw "Versão não encontrada: $verJson" }
+  $meta = Get-Content $verJson -Raw -Encoding UTF8 | ConvertFrom-Json
+
+  $comp = $(if ($meta.javaVersion -and $meta.javaVersion.component) { $meta.javaVersion.component } else { 'java-runtime-epsilon' })
+  $java = Join-Path $mc "runtime\$comp\windows\$comp\bin\javaw.exe"
+  if (-not (Test-Path $java)) { $java = 'javaw.exe' }
+
+  $libsDir = Join-Path $mc 'libraries'
+  $cpList = [Collections.Generic.List[string]]::new()
+  $vistos = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach ($lib in $meta.libraries) {
+    if (-not (Test-RegraBiblioteca $lib)) { continue }
+    $jar = Resolve-CaminhoBiblioteca $libsDir $lib
+    if ($jar -and $vistos.Add($jar)) { $cpList.Add($jar) }
+  }
+  $verJar = Join-Path $verDir "$versao.jar"
+  if (Test-Path $verJar) { $cpList.Add($verJar) }
+
+  $nat = Join-Path $verDir 'natives'
+  $jvmFile = Join-Path $Script:KitDir 'jvm_args.txt'
+  New-Item -ItemType Directory -Force -Path $Script:KitDir | Out-Null
+  $cpJoined = $cpList -join ';'
+  $jvmLines = @(
+    '-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump',
+    '-Xss1M', '-Xms1G', '-Xmx3G',
+    '-XX:+UnlockDiagnosticVMOptions', '-XX:-UseBASE64Intrinsics', '-XX:StackShadowPages=32',
+    '--enable-native-access=ALL-UNNAMED', '--add-exports', 'java.base/jdk.internal.misc=ALL-UNNAMED',
+    "`"-Djava.library.path=$($nat -replace '\\','\\')\\java`"",
+    "`"-Djna.tmpdir=$($nat -replace '\\','\\')\\jna`"",
+    "`"-Dorg.lwjgl.system.SharedLibraryExtractPath=$($nat -replace '\\','\\')\\lwjgl`"",
+    "`"-Dio.netty.native.workdir=$($nat -replace '\\','\\')\\netty`"",
+    '-Dminecraft.launcher.brand=MC-SplitKit',
+    "-Dminecraft.launcher.version=$Script:KitVersao",
+    '"-DFabricMcEmu= net.minecraft.client.main.Main "',
+    '-cp',
+    "`"$($cpJoined -replace '\\','\\')`""
+  )
+  [IO.File]::WriteAllText($jvmFile, ($jvmLines -join "`n"), [Text.UTF8Encoding]::new($false))
+
+  $rects = @(Get-RetangulosJogadores $cfg)
+
+  # Remove perfis extras para garantir que Jogador 1 pegue profile-1 e Jogador 2 pegue profile-2.
+  $ctrlDir = Get-PastaControlify $mc
+  if (Test-Path $ctrlDir) {
+    Get-ChildItem $ctrlDir -Filter 'profile-*.*' | Where-Object { $_.Name -match '^profile-(\d+)\.' -and [int]$Matches[1] -gt 2 } | Remove-Item -Force -ErrorAction SilentlyContinue
+  }
+
+  $pids = @()
+  for ($i = 0; $i -lt 2; $i++) {
+    $nome = $(if ($cfg.jogadores[$i].nome) { [string]$cfg.jogadores[$i].nome } else { "Jogador$($i+1)" })
+    $uuid = Get-OfflineUuid $nome
+    $gameDir = Get-PastaPerfil $mc $cfg $nome
+    $args = @(
+      "-Dcontrolify.debug.profile=$i",
+      "@$jvmFile",
+      $meta.mainClass,
+      '--username', $nome,
+      '--version', "`"$versao`"",
+      '--gameDir', "`"$gameDir`"",
+      '--assetsDir', "`"$(Join-Path $mc 'assets')`"",
+      '--assetIndex', [string]$meta.assetIndex.id,
+      '--uuid', $uuid,
+      '--accessToken', '0',
+      '--userType', 'legacy',
+      '--versionType', 'release',
+      '--width', "$($rects[$i].Width)",
+      '--height', "$($rects[$i].Height)"
+    )
+    $proc = Start-Process -FilePath $java -ArgumentList $args -WorkingDirectory $gameDir -WindowStyle Normal -PassThru
+    $pids += $proc.Id
+  }
+  return $pids
+}
+
+function Initialize-KitWin32 {
+  if (-not ('KitWin32' -as [type])) {
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+[StructLayout(LayoutKind.Sequential)] public struct KitRect { public int left, top, right, bottom; }
+[StructLayout(LayoutKind.Sequential)] public struct KitPoint { public int x, y; }
+public static class KitWin32 {
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int n, int v);
+  [DllImport("user32.dll")] public static extern bool AdjustWindowRectEx(ref KitRect r, int s, bool m, int ex);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out KitRect r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref KitPoint p);
+  [DllImport("user32.dll")] public static extern bool ClipCursor(ref KitRect r);
+  [DllImport("user32.dll", EntryPoint="ClipCursor")] public static extern bool UnclipCursor(IntPtr zero);
+  [DllImport("user32.dll")] public static extern bool GetClipCursor(out KitRect r);
+}
+'@
+  }
+}
+
+function Set-JanelasDivididas($jan, $cfg) {
+  Add-Type -AssemblyName System.Windows.Forms
+  Initialize-KitWin32
+  $semBorda = [bool]$cfg.telaCheia
+  $rects    = @(Get-RetangulosJogadores $cfg)
+  $z = $(if ($semBorda) { [IntPtr](-1) } else { [IntPtr](-2) })
+  $flags = $(if ($semBorda) { 0x0040 } else { 0x0044 })
+
+  for ($i = 0; $i -lt 2; $i++) {
+    $hwnd = $jan[$i].MainWindowHandle
+    [void][KitWin32]::ShowWindow($hwnd, 9)
+    # Mantém apenas 1 ícone na barra de tarefas/dock ocultando a 2ª janela como toolwindow.
+    if ($i -eq 1) {
+      $ex2 = [KitWin32]::GetWindowLong($hwnd, -20)
+      $ex2 = ($ex2 -band (-bnot 0x00040000)) -bor 0x00000080
+      [void][KitWin32]::SetWindowLong($hwnd, -20, $ex2)
+    }
+    $x = $rects[$i].X; $y = $rects[$i].Y; $w = $rects[$i].Width; $h = $rects[$i].Height
+    if ($semBorda) {
+      $r = New-Object KitRect
+      $r.left = 0; $r.top = 0; $r.right = $w; $r.bottom = $h
+      $st = [KitWin32]::GetWindowLong($hwnd, -16)
+      $ex = [KitWin32]::GetWindowLong($hwnd, -20)
+      if ([KitWin32]::AdjustWindowRectEx([ref]$r, $st, $false, $ex)) {
+        $x += $r.left; $y += $r.top
+        $ww = $r.right - $r.left; $hh = $r.bottom - $r.top
+        [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $ww, $hh, $flags)
+        continue
+      }
+    }
+    [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $w, $h, $flags)
+  }
+  for ($i = 0; $i -lt 2; $i++) {
+    if ($cfg.jogadores[$i].teclado) { [void][KitWin32]::SetForegroundWindow($jan[$i].MainWindowHandle) }
+  }
+}
+
+function Set-TravaMouseJanela([IntPtr]$hwnd) {
+  Initialize-KitWin32
+  if ($hwnd -eq [IntPtr]::Zero) {
+    [void][KitWin32]::UnclipCursor([IntPtr]::Zero)
+    return
+  }
+  $cr = New-Object KitRect
+  if (-not [KitWin32]::GetClientRect($hwnd, [ref]$cr)) { return }
+  $tl = New-Object KitPoint; $tl.x = $cr.left; $tl.y = $cr.top
+  $br = New-Object KitPoint; $br.x = $cr.right; $br.y = $cr.bottom
+  if (-not [KitWin32]::ClientToScreen($hwnd, [ref]$tl)) { return }
+  if (-not [KitWin32]::ClientToScreen($hwnd, [ref]$br)) { return }
+  if (($br.x - $tl.x) -le 10 -or ($br.y - $tl.y) -le 10) { return }
+
+  # Só aplica ClipCursor se o retângulo atual permitir sair da janela (não interfere na trava de câmera 3D do GLFW).
+  $atual = New-Object KitRect
+  if ([KitWin32]::GetClipCursor([ref]$atual)) {
+    if ($atual.left -ge $tl.x -and $atual.top -ge $tl.y -and $atual.right -le $br.x -and $atual.bottom -le $br.y) { return }
+  }
+  $alvo = New-Object KitRect
+  $alvo.left = $tl.x; $alvo.top = $tl.y; $alvo.right = $br.x; $alvo.bottom = $br.y
+  [void][KitWin32]::ClipCursor([ref]$alvo)
+}
+
+function Set-TopoSplitscreen([IntPtr[]]$handles, [bool]$noTopo) {
+  $z = $(if ($noTopo) { [IntPtr](-1) } else { [IntPtr](-2) })
+  foreach ($h in $handles) {
+    if ($h -ne [IntPtr]::Zero) {
+      [void][KitWin32]::SetWindowPos($h, $z, 0, 0, 0, 0, 0x0013)
+    }
+  }
+}
