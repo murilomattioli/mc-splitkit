@@ -45,12 +45,13 @@ while ((Get-Date) -lt $limite) {
   Start-Sleep -Milliseconds 500
 }
 
-# Enquanto os jogos estiverem abertos: mantém acima da barra/dock (se tela cheia) e trava o mouse na janela do jogador de teclado.
+# Enquanto os jogos estiverem abertos: mantém acima da barra/dock (se tela cheia), evita que a janela do controle roube foco do teclado e trava o mouse.
 $idxTeclado = -1
 for ($i = 0; $i -lt 2; $i++) { if ($cfg.jogadores[$i].teclado) { $idxTeclado = $i; break } }
 $hwndTeclado = $(if ($idxTeclado -ge 0 -and $handles.Count -gt $idxTeclado) { $handles[$idxTeclado] } else { [IntPtr]::Zero })
+$hwndOutro   = $(if ($idxTeclado -ge 0 -and $handles.Count -eq 2) { $handles[1 - $idxTeclado] } else { [IntPtr]::Zero })
 
-if ($handles.Count -eq 2 -and ($cfg.telaCheia -or ($cfg.travarMouse -and $hwndTeclado -ne [IntPtr]::Zero))) {
+if ($handles.Count -eq 2 -and ($cfg.telaCheia -or $hwndTeclado -ne [IntPtr]::Zero)) {
   $ultimoTopo = $true
   $mouseTravado = $false
   try {
@@ -58,6 +59,11 @@ if ($handles.Count -eq 2 -and ($cfg.telaCheia -or ($cfg.travarMouse -and $hwndTe
       $vivos = @($pids | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
       if ($vivos.Count -eq 0) { break }
       $fg = [KitWin32]::GetForegroundWindow()
+      # Se a janela do jogador de controle pegou foco (ex.: ao terminar de carregar), devolve para a janela do teclado sem afetar Alt+Tab/F8.
+      if ($hwndTeclado -ne [IntPtr]::Zero -and $hwndOutro -ne [IntPtr]::Zero -and $fg -eq $hwndOutro) {
+        [void][KitWin32]::SetForegroundWindow($hwndTeclado)
+        $fg = $hwndTeclado
+      }
       if ($cfg.telaCheia) {
         $emFoco = ($fg -eq $handles[0] -or $fg -eq $handles[1])
         if ($emFoco -ne $ultimoTopo) {
