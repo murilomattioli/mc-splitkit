@@ -396,6 +396,8 @@ $btJanelas.Add_Click({ $r = Set-JanelasLadoALado -Forcar; if ($r) { $status.Fore
 $btSalvar.Add_Click({ [void](Save-PainelConfig) })
 $btIniciar.Add_Click({
   if (-not (Save-PainelConfig)) { return }
+  $Script:jogoIniciado = $true
+  $Script:semJogoTicks = 0
   $status.ForeColor = $cMuted; $status.Text = 'Jogos iniciados. Aperte F8 para abrir/ocultar este HUD.'
   $form.Hide()
   Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\jogar.ps1`""
@@ -407,8 +409,22 @@ Update-ListaMonitores
 Set-Aba ([Math]::Min([Math]::Max($AbaInicial, 0), 2))
 $status.Text = "$($cfg.perfis.Count) perfil(is) | $($Script:controles.Count) controle(s) | $($cfg.versao)"
 
+$Script:jogoIniciado = [bool]$SegundoPlano
+$Script:semJogoTicks = 0
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 2000
-$timer.Add_Tick({ $r = Set-JanelasLadoALado; if ($r -and $r -like 'Janelas organizadas*') { $status.Text = $r } })
+$timer.Add_Tick({
+  $r = Set-JanelasLadoALado
+  if ($r -and $r -like 'Janelas organizadas*') { $status.Text = $r }
+  if ($Script:jogoIniciado -and -not $form.Visible) {
+    $rodando = @(Get-Process javaw, java -ErrorAction SilentlyContinue)
+    if ($rodando.Count -gt 0) { $Script:semJogoTicks = 0 }
+    else {
+      $Script:semJogoTicks++
+      # Dá ~20s iniciais para o jogo subir; depois que todos fecharem, encerra o HUD da bandeja automaticamente.
+      if ($Script:semJogoTicks -ge 12) { $Script:sairDeVerdade = $true; $form.Close() }
+    }
+  }
+})
 $timer.Start()
 
 if ($Captura) {
@@ -447,8 +463,11 @@ $miSair.Add_Click({ $Script:sairDeVerdade = $true; $form.Close() })
 $form.Add_FormClosing({
   param($s, $e)
   if (-not $Script:sairDeVerdade -and $e.CloseReason -eq 'UserClosing') {
-    $e.Cancel = $true
-    $form.Hide()
+    $jogoAberto = (@(Get-JanelasMinecraft).Count -gt 0)
+    if ($jogoAberto) {
+      $e.Cancel = $true
+      $form.Hide()
+    }
   }
 })
 

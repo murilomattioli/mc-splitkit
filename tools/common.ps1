@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.5'
+$Script:KitVersao = '0.1.6'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
