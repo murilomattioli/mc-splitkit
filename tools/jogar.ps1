@@ -13,6 +13,7 @@ $cfg = Read-KitConfig
 $mc  = if ($cfg.pastaMinecraft) { $cfg.pastaMinecraft } else { Get-PastaMinecraft }
 try {
   if (-not (Test-Path $mc)) { throw "Pasta do Minecraft não encontrada: $mc. Clique em 'Pasta do Minecraft' no HUD para selecionar." }
+  [void](Install-ModsKit $mc)
   Set-OpcaoMinecraft $mc 'pauseOnLostFocus' 'false'
   Set-OpcaoMinecraft $mc 'inactivityFpsLimit' '"minimized"'
   [void](Set-ControlesNoControlify $mc $cfg)

@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.6'
+$Script:KitVersao = '0.1.7'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -27,6 +27,31 @@ function Get-PastaMinecraft {
 }
 
 function Get-PastaControlify([string]$mc) { Join-Path $mc 'config\controlify' }
+
+function Install-ModsKit([string]$mc) {
+  $pastaMods = Join-Path $mc 'mods'
+  New-Item -ItemType Directory -Force -Path $pastaMods | Out-Null
+  $cache = Join-Path $Script:KitDir 'mods'
+  New-Item -ItemType Directory -Force -Path $cache | Out-Null
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $instalados = @()
+  foreach ($m in $Script:Mods) {
+    $alvo = Join-Path $pastaMods $m.Arquivo
+    if (Test-Path $alvo) { continue }
+    $antigos = Get-ChildItem $pastaMods -File -Filter "$($m.Prefixo)*.jar" -ErrorAction SilentlyContinue
+    if ($antigos) {
+      $bak = Join-Path $pastaMods '.kit-antigos'; New-Item -ItemType Directory -Force -Path $bak | Out-Null
+      $antigos | Move-Item -Destination $bak -Force
+    }
+    $local = Join-Path $cache $m.Arquivo
+    if (-not (Test-Path $local)) {
+      Invoke-WebRequest -UseBasicParsing -Uri $m.Url -OutFile $local -TimeoutSec 30
+    }
+    Copy-Item $local $alvo -Force
+    $instalados += $m.Nome
+  }
+  return $instalados
+}
 
 function Read-KitConfig {
   $padrao = [ordered]@{
@@ -411,6 +436,13 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   if (Test-Path $ctrlDir) {
     Get-ChildItem $ctrlDir -Filter 'profile-*.*' | Where-Object { $_.Name -match '^profile-(\d+)\.' -and [int]$Matches[1] -gt 2 } | Remove-Item -Force -ErrorAction SilentlyContinue
   }
+
+  # Força SDL3 a usar HIDAPI nativo para PS5 DualSense / PS4 DualShock 4 (evita bloqueio do Windows GameInput).
+  $env:SDL_JOYSTICK_HIDAPI = '1'
+  $env:SDL_JOYSTICK_HIDAPI_PS5 = '1'
+  $env:SDL_JOYSTICK_HIDAPI_PS4 = '1'
+  $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '1'
+  $env:SDL_JOYSTICK_GAMEINPUT = '0'
 
   $pids = @()
   for ($i = 0; $i -lt 2; $i++) {

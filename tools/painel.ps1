@@ -377,6 +377,8 @@ $btPastaMc.Add_Click({
     Set-Variable -Scope Script -Name mc -Value $dlg.SelectedPath
     $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $Script:mc
     Save-KitConfig $cfg
+    $status.ForeColor = $cMuted; $status.Text = 'Verificando mods na pasta selecionada...'; $form.Refresh()
+    try { [void](Install-ModsKit $Script:mc) } catch { }
     Update-ListaVersoes
     Update-ListaControles
     $status.ForeColor = $cMuted
