@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.12'
+$Script:KitVersao = '0.1.13'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -421,11 +421,21 @@ function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
   New-Item -ItemType Directory -Force -Path (Join-Path $dir 'saves') | Out-Null
   New-Item -ItemType Directory -Force -Path (Join-Path $dir 'logs')  | Out-Null
   foreach ($sub in @('mods', 'config', 'resourcepacks', 'shaderpacks')) {
-    $orig = Join-Path $mc $sub
+    $orig = (Join-Path $mc $sub).TrimEnd('\')
     $dest = Join-Path $dir $sub
-    if ((Test-Path $orig) -and -not (Test-Path $dest)) {
-      cmd /c mklink /J "`"$dest`"" "`"$orig`"" | Out-Null
+    if (-not (Test-Path $orig)) { continue }
+    if (Test-Path $dest) {
+      $item = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
+      if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        $alvoAtual = ([string]$item.Target).TrimEnd('\')
+        if ($alvoAtual -ieq $orig) { continue }
+        # Junction apontava para uma pasta antiga do Minecraft: remove o link e recria para a pasta atual.
+        cmd /c rmdir "`"$dest`"" | Out-Null
+      } else {
+        continue
+      }
     }
+    cmd /c mklink /J "`"$dest`"" "`"$orig`"" | Out-Null
   }
   $optOrig = Join-Path $mc 'options.txt'
   $optDest = Join-Path $dir 'options.txt'
