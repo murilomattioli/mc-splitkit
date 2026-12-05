@@ -423,11 +423,7 @@ $form.Add_FormClosing({
 $form.Add_HandleCreated({ [void][KitHotkey]::RegisterHotKey($form.Handle, 1, 0, 0x77) })
 $form.add_HotkeyPressed({ Switch-Painel })
 
-if ($SegundoPlano) {
-  $form.Add_Shown({
-    if (-not $Script:iniciadoOculto) { $Script:iniciadoOculto = $true; $form.Hide() }
-  })
-} else {
+if (-not $SegundoPlano) {
   $updTimer = New-Object Windows.Forms.Timer; $updTimer.Interval = 1200
   $updTimer.Add_Tick({
     $updTimer.Stop(); $updTimer.Dispose()
@@ -437,7 +433,10 @@ if ($SegundoPlano) {
 }
 
 try {
-  [void]$form.ShowDialog()
+  $ctx = New-Object Windows.Forms.ApplicationContext
+  $form.Add_FormClosed({ $ctx.ExitThread() })
+  if ($SegundoPlano) { [void]$form.Handle } else { $form.Show() }
+  [Windows.Forms.Application]::Run($ctx)
 } finally {
   [void][KitHotkey]::UnregisterHotKey($form.Handle, 1)
   $tray.Visible = $false
