@@ -1,10 +1,16 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.13'
+$Script:KitVersao = '0.1.14'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
+
+# Jogador marcado com "Usar teclado e mouse" sem controle específico (vazio ou Automático) fica travado só no teclado/mouse.
+function Test-SomenteTeclado($j) {
+  $c = [string]$j.controle
+  return ([bool]$j.teclado -and (-not $c -or $c -eq '__auto__'))
+}
 
 # Mods fixos para Minecraft 26.3 (Fabric). Fonte: Modrinth.
 $Script:Mods = @(
@@ -344,7 +350,11 @@ function Set-ControlesNoControlify([string]$mc, $cfg) {
   for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
     $j = $cfg.jogadores[$i]; $p = $perfis[$i]
     $obj = Read-JsonArquivo $p.Caminho
-    if ($j.controle -eq '__auto__' -or (-not $j.teclado -and -not $j.controle)) {
+    if (Test-SomenteTeclado $j) {
+      # Jogador de teclado/mouse: trava o perfil sem controle para nunca pegar o controle do outro.
+      if ($obj.PSObject.Properties['controller_uid']) { $obj.controller_uid = '__sem_controle__' }
+      else { $obj | Add-Member -NotePropertyName controller_uid -NotePropertyValue '__sem_controle__' }
+    } elseif ($j.controle -eq '__auto__' -or (-not $j.teclado -and -not $j.controle)) {
       # Deixa livre para o Controlify detectar automaticamente (ex.: PS5 DualSense na 1ª abertura).
       if ($obj.PSObject.Properties['controller_uid']) { $obj.PSObject.Properties.Remove('controller_uid') }
     } else {
@@ -557,8 +567,7 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   $pids = @()
   for ($i = 0; $i -lt 2; $i++) {
     $j = $cfg.jogadores[$i]
-    $somenteTeclado = ([bool]$j.teclado -and -not [string]$j.controle)
-    if ($somenteTeclado) {
+    if (Test-SomenteTeclado $j) {
       # Isolamento total: janela exclusiva de teclado/mouse não lê nenhum controle via SDL3.
       $env:SDL_JOYSTICK_HIDAPI = '0'
       $env:SDL_JOYSTICK_HIDAPI_PS5 = '0'

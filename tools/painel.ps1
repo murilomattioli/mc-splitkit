@@ -264,7 +264,7 @@ function Update-ListaControles {
     [void]$cb.Items.Add('Sem controle')
     [void]$cb.Items.Add('Automático (detectar ao abrir)')
     $atual = [string]$cfg.jogadores[$i].controle
-    $sel = if ($atual -eq '__auto__' -or (-not $atual -and -not $cfg.jogadores[$i].teclado)) { 1 } else { 0 }
+    $sel = if (-not $cfg.jogadores[$i].teclado -and ($atual -eq '__auto__' -or -not $atual)) { 1 } else { 0 }
     $n = 2
     foreach ($c in $controles) {
       [void]$cb.Items.Add(("{0}. {1}" -f ($n - 1), ($(if ($c.Nome) { $c.Nome } else { 'Controle' }))))
@@ -301,6 +301,8 @@ function Save-PainelConfig {
     $cfg.jogadores[$i].teclado = $linhas[$i].Teclado.Checked
     $idx = $linhas[$i].Controle.SelectedIndex
     $cfg.jogadores[$i].controle = if ($idx -eq 1) { '__auto__' } elseif ($idx -gt 1) { $Script:controles[$idx - 2].Uid } else { '' }
+    # Teclado e mouse + Automático = travado só no teclado/mouse (evita pegar o controle do outro jogador).
+    if ($cfg.jogadores[$i].teclado -and $cfg.jogadores[$i].controle -eq '__auto__') { $cfg.jogadores[$i].controle = ''; $linhas[$i].Controle.SelectedIndex = 0 }
   }
   $divValor = switch ($cbDiv.SelectedIndex) { 1 { 'horizontal' } 2 { 'monitores' } default { 'vertical' } }
   $cfg | Add-Member -Force -NotePropertyName versao -NotePropertyValue ([string]$cbVer.SelectedItem)
