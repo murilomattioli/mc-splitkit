@@ -61,6 +61,9 @@ $form = New-Object KitForm
 $form.Text = 'MC SplitKit'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.TopMost = $true
 $form.ShowInTaskbar = $false; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(660, 464)
 $form.BackColor = $cFundo; $form.ForeColor = $cTexto; $form.Font = $fBase
+$Script:iconeApp = $null
+$icoArq = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\mc-splitkit.ico'
+if (Test-Path $icoArq) { try { $Script:iconeApp = New-Object Drawing.Icon($icoArq); $form.Icon = $Script:iconeApp } catch { } }
 
 function New-Lbl($pai, $txt, $x, $y, $w, $h, $fonte, $cor) {
   $l = New-Object Windows.Forms.Label
@@ -402,7 +405,7 @@ if ($Captura) {
 
 $Script:sairDeVerdade = $false
 $tray = New-Object Windows.Forms.NotifyIcon
-$tray.Icon = [Drawing.SystemIcons]::Application
+$tray.Icon = $(if ($Script:iconeApp) { $Script:iconeApp } else { [Drawing.SystemIcons]::Application })
 $tray.Text = 'MC SplitKit (F8 para abrir/ocultar)'
 $tray.Visible = $true
 

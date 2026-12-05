@@ -41,27 +41,6 @@ $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $mc
 Save-KitConfig $cfg
 
 # Cria atalho silencioso "MC Splitscreen" na Área de Trabalho e no Menu Iniciar
-$wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
-$vbs     = Join-Path $PSScriptRoot 'tools\silencio.vbs'
-$painel  = Join-Path $PSScriptRoot 'tools\painel.ps1'
-$icone   = @(
-  (Join-Path $mc 'TLauncher.exe'),
-  (Join-Path $env:LOCALAPPDATA 'Programs\Minecraft Launcher\MinecraftLauncher.exe'),
-  'C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe',
-  'C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe'
-) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-$wsh = New-Object -ComObject WScript.Shell
-foreach ($pastaAtalho in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
-  if ($pastaAtalho -and (Test-Path $pastaAtalho)) {
-    $lnk = $wsh.CreateShortcut((Join-Path $pastaAtalho 'MC Splitscreen.lnk'))
-    $lnk.TargetPath       = $wscript
-    $lnk.Arguments        = "//B //Nologo `"$vbs`" `"$painel`""
-    $lnk.WorkingDirectory = $PSScriptRoot
-    $lnk.Description      = 'MC SplitKit - Minecraft Splitscreen'
-    if ($icone) { $lnk.IconLocation = "$icone,0" }
-    $lnk.Save()
-  }
-}
+Set-AtalhosKit $PSScriptRoot
 Write-Host '  Atalho "MC Splitscreen" criado na Área de Trabalho e no Menu Iniciar'
 Write-Host 'Pronto. Abra o Minecraft com o Fabric 26.3 uma vez, com os controles ligados, e depois use o atalho MC Splitscreen.'

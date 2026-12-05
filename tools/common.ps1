@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.3'
+$Script:KitVersao = '0.1.4'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -89,10 +89,6 @@ function Test-Kit($cfg) {
   if ($cfg.jogadores[0].nome -eq $cfg.jogadores[1].nome) { $erros += 'Jogador 1 e Jogador 2 precisam de perfis diferentes.' }
   $ctrls = @($cfg.jogadores | Where-Object { $_.controle -and $_.controle -ne '__auto__' } | ForEach-Object { $_.controle })
   if ($ctrls.Count -ne @($ctrls | Select-Object -Unique).Count) { $erros += 'O mesmo controle está em dois jogadores.' }
-  for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
-    $j = $cfg.jogadores[$i]
-    if (-not $j.teclado -and -not $j.controle) { $erros += "Jogador $($i+1) está sem teclado e sem controle." }
-  }
   if ($cfg.divisao -eq 'monitores') {
     $mons = @(Get-MonitoresDisponiveis)
     if ($mons.Count -lt 2) { $erros += 'Modo por monitor precisa de 2 monitores conectados.' }
@@ -216,7 +212,7 @@ function Set-ControlesNoControlify([string]$mc, $cfg) {
   for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
     $j = $cfg.jogadores[$i]; $p = $perfis[$i]
     $obj = Read-JsonArquivo $p.Caminho
-    if ($j.controle -eq '__auto__') {
+    if ($j.controle -eq '__auto__' -or (-not $j.teclado -and -not $j.controle)) {
       # Deixa livre para o Controlify detectar automaticamente (ex.: PS5 DualSense na 1ª abertura).
       if ($obj.PSObject.Properties['controller_uid']) { $obj.PSObject.Properties.Remove('controller_uid') }
     } else {
@@ -550,6 +546,33 @@ function Get-ReleaseMaisRecente {
   return $null
 }
 
+function Set-AtalhosKit([string]$pastaApp) {
+  $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
+  $vbs     = Join-Path $pastaApp 'tools\silencio.vbs'
+  $painel  = Join-Path $pastaApp 'tools\painel.ps1'
+  $icoApp  = Join-Path $pastaApp 'assets\mc-splitkit.ico'
+  $icone   = $(if (Test-Path $icoApp) { $icoApp } else {
+    @(
+      (Join-Path (Get-PastaMinecraft) 'TLauncher.exe'),
+      (Join-Path $env:LOCALAPPDATA 'Programs\Minecraft Launcher\MinecraftLauncher.exe'),
+      'C:\Program Files (x86)\Minecraft Launcher\MinecraftLauncher.exe',
+      'C:\Program Files\Minecraft Launcher\MinecraftLauncher.exe'
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+  })
+  $wsh = New-Object -ComObject WScript.Shell
+  foreach ($pastaAtalho in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+    if ($pastaAtalho -and (Test-Path $pastaAtalho)) {
+      $lnk = $wsh.CreateShortcut((Join-Path $pastaAtalho 'MC Splitscreen.lnk'))
+      $lnk.TargetPath       = $wscript
+      $lnk.Arguments        = "//B //Nologo `"$vbs`" `"$painel`""
+      $lnk.WorkingDirectory = $pastaApp
+      $lnk.Description      = 'MC SplitKit - Minecraft Splitscreen'
+      if ($icone) { $lnk.IconLocation = "$icone,0" }
+      $lnk.Save()
+    }
+  }
+}
+
 function Install-AtualizacaoRelease($rel, [string]$pastaApp) {
   if (-not $rel -or -not $rel.ZipUrl) { throw 'URL da release indisponível.' }
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -571,6 +594,7 @@ function Install-AtualizacaoRelease($rel, [string]$pastaApp) {
     Get-ChildItem $raiz -Force | Where-Object { $_.Name -notin @('.git', '.github') } | ForEach-Object {
       Copy-Item -LiteralPath $_.FullName -Destination $pastaApp -Recurse -Force
     }
+    try { Set-AtalhosKit $pastaApp } catch { }
     Write-UpdateLog "Atualização aplicada com sucesso para $($rel.Tag)"
     return $true
   } catch {

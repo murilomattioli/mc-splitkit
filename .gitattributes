@@ -4,3 +4,4 @@
 *.vbs text eol=crlf
 *.cs  text eol=crlf
 *.patch -text
+*.ico binary
