@@ -478,27 +478,49 @@ function Compare-KitVersao([string]$local, [string]$remota) {
 }
 
 function Get-ReleaseMaisRecente {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
   try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $url = "https://api.github.com/repos/$Script:KitRepo/releases/latest"
     $hdr = @{ 'User-Agent' = "MC-SplitKit/$Script:KitVersao"; 'Accept' = 'application/vnd.github+json' }
     $r = Invoke-RestMethod -Uri $url -Headers $hdr -TimeoutSec 5
-    if (-not $r -or -not $r.tag_name -or $r.draft -or $r.prerelease) { return $null }
-    $tag = [string]$r.tag_name
-    $ver = ($tag -replace '^[vV]', '')
-    $zipAsset = @($r.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1)
-    $zipUrl = $(if ($zipAsset.Count -gt 0 -and $zipAsset[0].browser_download_url) { [string]$zipAsset[0].browser_download_url } else { [string]$r.zipball_url })
-    return [pscustomobject]@{
-      Tag        = $tag
-      Versao     = $ver
-      Url        = [string]$r.html_url
-      ZipUrl     = $zipUrl
-      Notas      = [string]$r.body
-      Disponivel = (Compare-KitVersao $Script:KitVersao $ver)
+    if ($r -and $r.tag_name -and -not $r.draft -and -not $r.prerelease) {
+      $tag = [string]$r.tag_name
+      $ver = ($tag -replace '^[vV]', '')
+      $zipAsset = @($r.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1)
+      $zipUrl = $(if ($zipAsset.Count -gt 0 -and $zipAsset[0].browser_download_url) { [string]$zipAsset[0].browser_download_url } else { [string]$r.zipball_url })
+      return [pscustomobject]@{
+        Tag        = $tag
+        Versao     = $ver
+        Url        = [string]$r.html_url
+        ZipUrl     = $zipUrl
+        Notas      = [string]$r.body
+        Disponivel = (Compare-KitVersao $Script:KitVersao $ver)
+      }
     }
-  } catch {
-    return $null
-  }
+  } catch { }
+  # Fallback sem rate limit de API: segue o redirecionamento de /releases/latest -> /releases/tag/<tag>
+  try {
+    $req = [Net.HttpWebRequest]::Create("https://github.com/$Script:KitRepo/releases/latest")
+    $req.UserAgent = "MC-SplitKit/$Script:KitVersao"
+    $req.Timeout = 5000
+    $req.AllowAutoRedirect = $false
+    $resp = $req.GetResponse()
+    $loc = $resp.Headers['Location']
+    $resp.Close()
+    if ($loc -match '/releases/tag/([^/?#]+)$') {
+      $tag = $Matches[1]
+      $ver = ($tag -replace '^[vV]', '')
+      return [pscustomobject]@{
+        Tag        = $tag
+        Versao     = $ver
+        Url        = $loc
+        ZipUrl     = "https://github.com/$Script:KitRepo/releases/download/$tag/mc-splitkit-$tag.zip"
+        Notas      = ''
+        Disponivel = (Compare-KitVersao $Script:KitVersao $ver)
+      }
+    }
+  } catch { }
+  return $null
 }
 
 function Install-AtualizacaoRelease($rel, [string]$pastaApp) {
