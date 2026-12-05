@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.1'
+$Script:KitVersao = '0.1.2'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -166,20 +166,20 @@ function Get-ControlesConhecidos([string]$mc) {
 }
 
 function Get-ControlesConectadosWindows {
-  # Detecta controles conectados agora via USB/Bluetooth (incluindo PS5 DualSense e PS4 DualShock 4 nativos via VID_054C).
+  # Detecta controles conectados agora via USB ou Bluetooth (incluindo PS5 DualSense e PS4 DualShock 4 nativos via Sony 054C).
   $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
     $_.Status -eq 'OK' -and (
-      $_.InstanceId -match 'VID_054C&PID_(0CE6|0DF2|05C4|09CC|0BA0)' -or
+      $_.InstanceId -match 'VID[_&]0*054C.*PID[_&]0*(0CE6|0DF2|05C4|09CC|0BA0)' -or
       ($_.Class -in @('XnaComposite', 'XboxComposite')) -or
-      ($_.Class -eq 'HIDClass' -and $_.FriendlyName -match 'DualSense|DualShock|Wireless Controller|PlayStation|Game Controller|Gamepad')
+      ($_.Class -in @('HIDClass', 'Bluetooth') -and $_.FriendlyName -match 'DualSense|DualShock|Wireless Controller|PlayStation|Game Controller|Gamepad')
     )
   })
   $nomes = [Collections.Generic.List[string]]::new()
   foreach ($d in $devs) {
     $id = [string]$d.InstanceId
-    $rotulo = if ($id -match 'VID_054C&PID_0CE6') { 'PS5 DualSense' }
-              elseif ($id -match 'VID_054C&PID_0DF2') { 'PS5 DualSense Edge' }
-              elseif ($id -match 'VID_054C&PID_(05C4|09CC|0BA0)') { 'PS4 DualShock 4' }
+    $rotulo = if ($id -match 'PID[_&]0*0CE6') { 'PS5 DualSense' }
+              elseif ($id -match 'PID[_&]0*0DF2') { 'PS5 DualSense Edge' }
+              elseif ($id -match 'PID[_&]0*(05C4|09CC|0BA0)') { 'PS4 DualShock 4' }
               elseif ($d.FriendlyName) { [string]$d.FriendlyName }
               else { 'Controle' }
     if (-not $nomes.Contains($rotulo)) { $nomes.Add($rotulo) }
