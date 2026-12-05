@@ -11,10 +11,22 @@ if (-not $painelAtivo) {
 
 $cfg = Read-KitConfig
 $mc  = if ($cfg.pastaMinecraft) { $cfg.pastaMinecraft } else { Get-PastaMinecraft }
-Set-OpcaoMinecraft $mc 'pauseOnLostFocus' 'false'
-Set-OpcaoMinecraft $mc 'inactivityFpsLimit' '"minimized"'
-[void](Set-ControlesNoControlify $mc $cfg)
-$pids = @(Start-MinecraftSplitscreen $mc $cfg)
+try {
+  if (-not (Test-Path $mc)) { throw "Pasta do Minecraft não encontrada: $mc. Clique em 'Pasta do Minecraft' no HUD para selecionar." }
+  Set-OpcaoMinecraft $mc 'pauseOnLostFocus' 'false'
+  Set-OpcaoMinecraft $mc 'inactivityFpsLimit' '"minimized"'
+  [void](Set-ControlesNoControlify $mc $cfg)
+  $pids = @(Start-MinecraftSplitscreen $mc $cfg)
+} catch {
+  $errMsg = $_.Exception.Message
+  try {
+    New-Item -ItemType Directory -Force -Path $Script:KitDir | Out-Null
+    Add-Content -LiteralPath (Join-Path $Script:KitDir 'jogar.log') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  ERRO: $errMsg" -Encoding UTF8
+  } catch { }
+  Add-Type -AssemblyName System.Windows.Forms
+  [Windows.Forms.MessageBox]::Show("Não foi possível iniciar o Minecraft:`n`n$errMsg", 'MC SplitKit - Erro ao iniciar', 'OK', 'Error') | Out-Null
+  exit 1
+}
 
 $limite = (Get-Date).AddSeconds(60)
 $handles = @()

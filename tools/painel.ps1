@@ -185,10 +185,14 @@ $cardCfg.Location = '0,0'; $cardCfg.Size = '616,270'; $cardCfg.BackColor = $cCar
 
 [void](New-Lbl $cardCfg 'Versão do Minecraft' 18 14 280 20 $fBold $cTexto)
 $cbVer = New-Combo $cardCfg 18 38 286
-$versoes = @(Get-VersoesInstaladas $mc)
-foreach ($v in $versoes) { [void]$cbVer.Items.Add($v) }
-$vIdx = $cbVer.Items.IndexOf([string]$cfg.versao)
-if ($vIdx -ge 0) { $cbVer.SelectedIndex = $vIdx } elseif ($cbVer.Items.Count -gt 0) { $cbVer.SelectedIndex = 0 }
+function Update-ListaVersoes {
+  $cbVer.Items.Clear()
+  $versoes = @(Get-VersoesInstaladas $mc)
+  foreach ($v in $versoes) { [void]$cbVer.Items.Add($v) }
+  $vIdx = $cbVer.Items.IndexOf([string]$cfg.versao)
+  if ($vIdx -ge 0) { $cbVer.SelectedIndex = $vIdx } elseif ($cbVer.Items.Count -gt 0) { $cbVer.SelectedIndex = 0 }
+}
+Update-ListaVersoes
 
 [void](New-Lbl $cardCfg 'Modo de tela' 18 86 280 20 $fBold $cTexto)
 $cbDiv = New-Combo $cardCfg 18 110 286
@@ -216,6 +220,7 @@ $btCheckUpd  = New-Btn $cardCfg 'Verificar atualização' 388 222 210 32 $false
 
 # ---------- RODAPÉ FIXO ----------
 $status = New-Lbl $form '' 22 394 616 20 $fSub $cMuted
+$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 420 156 36 $false
 $btSalvar  = New-Btn $form 'Salvar' 334 420 120 36 $false
 $btIniciar = New-Btn $form 'Iniciar 2 jogadores' 462 420 176 36 $true
 
@@ -364,6 +369,20 @@ function Test-AtualizacaoRelease([switch]$Manual) {
   }
 }
 
+$btPastaMc.Add_Click({
+  $dlg = New-Object Windows.Forms.FolderBrowserDialog
+  $dlg.Description = 'Selecione a pasta do Minecraft (que contém versions, libraries e mods)'
+  if (Test-Path $mc) { $dlg.SelectedPath = $mc }
+  if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
+    Set-Variable -Scope Script -Name mc -Value $dlg.SelectedPath
+    $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $Script:mc
+    Save-KitConfig $cfg
+    Update-ListaVersoes
+    Update-ListaControles
+    $status.ForeColor = $cMuted
+    $status.Text = "Pasta do Minecraft: $Script:mc ($($cbVer.Items.Count) versão(ões))"
+  }
+})
 $btUpdateTopo.Add_Click({ Invoke-AplicarRelease $Script:releaseNova })
 $btCheckUpd.Add_Click({ Test-AtualizacaoRelease -Manual })
 $btAtualizar.Add_Click({

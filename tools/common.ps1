@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.4'
+$Script:KitVersao = '0.1.5'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -312,47 +312,96 @@ function Get-VersoesInstaladas([string]$mc) {
     Sort-Object LastWriteTime -Descending | ForEach-Object { $_.Name }
 }
 
+function Resolve-JavaMinecraft([string]$mc, [string]$comp) {
+  $candidatos = @(
+    (Join-Path $mc "runtime\$comp\windows\$comp\bin\javaw.exe"),
+    (Join-Path $mc "runtime\$comp\windows-x64\$comp\bin\javaw.exe"),
+    (Join-Path $env:LOCALAPPDATA "Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime\$comp\windows-x64\$comp\bin\javaw.exe"),
+    "C:\Program Files (x86)\Minecraft Launcher\runtime\$comp\windows-x64\$comp\bin\javaw.exe",
+    "C:\Program Files\Minecraft Launcher\runtime\$comp\windows-x64\$comp\bin\javaw.exe"
+  )
+  foreach ($c in $candidatos) { if ($c -and (Test-Path $c)) { return $c } }
+  # Procura qualquer javaw.exe nos runtimes do Minecraft Launcher / .minecraft (ex.: java-runtime-delta / gamma / epsilon)
+  foreach ($raiz in @(
+    (Join-Path $mc 'runtime'),
+    (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime'),
+    'C:\Program Files (x86)\Minecraft Launcher\runtime',
+    'C:\Program Files\Minecraft Launcher\runtime'
+  )) {
+    if (Test-Path $raiz) {
+      $achado = Get-ChildItem $raiz -Recurse -Filter 'javaw.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($achado) { return $achado.FullName }
+    }
+  }
+  $cmd = Get-Command 'javaw.exe' -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  throw "Java (javaw.exe) não encontrado. Abra o jogo uma vez no launcher oficial ou instale o Java 21+."
+}
+
 function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   if (-not $versao) { $versao = $(if ($cfg.versao) { [string]$cfg.versao } else { 'Fabric 26.3' }) }
   $verDir = Join-Path $mc "versions\$versao"
   $verJson = Join-Path $verDir "$versao.json"
-  if (-not (Test-Path $verJson)) { throw "Versão não encontrada: $verJson" }
+  if (-not (Test-Path $verJson)) { throw "Versão '$versao' não encontrada em $mc\versions. Selecione a versão instalada na aba 3. Jogo e Tela." }
   $meta = Get-Content $verJson -Raw -Encoding UTF8 | ConvertFrom-Json
 
-  $comp = $(if ($meta.javaVersion -and $meta.javaVersion.component) { $meta.javaVersion.component } else { 'java-runtime-epsilon' })
-  $java = Join-Path $mc "runtime\$comp\windows\$comp\bin\javaw.exe"
-  if (-not (Test-Path $java)) { $java = 'javaw.exe' }
+  # Suporte a inheritsFrom (usado pelo launcher oficial da Mojang e instalador oficial do Fabric)
+  $parentMeta = $null; $parentDir = $null; $parentName = $null
+  if ($meta.PSObject.Properties['inheritsFrom'] -and $meta.inheritsFrom) {
+    $parentName = [string]$meta.inheritsFrom
+    $parentDir  = Join-Path $mc "versions\$parentName"
+    $parentJson = Join-Path $parentDir "$parentName.json"
+    if (-not (Test-Path $parentJson)) { throw "Versão base '$parentName' (exigida por '$versao') não encontrada em $mc\versions." }
+    $parentMeta = Get-Content $parentJson -Raw -Encoding UTF8 | ConvertFrom-Json
+  }
+
+  $javaInfo = $(if ($meta.PSObject.Properties['javaVersion'] -and $meta.javaVersion) { $meta.javaVersion } elseif ($parentMeta -and $parentMeta.PSObject.Properties['javaVersion']) { $parentMeta.javaVersion } else { $null })
+  $comp = $(if ($javaInfo -and $javaInfo.component) { [string]$javaInfo.component } else { 'java-runtime-delta' })
+  $java = Resolve-JavaMinecraft $mc $comp
+
+  $assetObj = $(if ($meta.PSObject.Properties['assetIndex'] -and $meta.assetIndex) { $meta.assetIndex } elseif ($parentMeta -and $parentMeta.PSObject.Properties['assetIndex']) { $parentMeta.assetIndex } else { $null })
+  $assetId  = $(if ($assetObj -and $assetObj.id) { [string]$assetObj.id } elseif ($meta.PSObject.Properties['assets'] -and $meta.assets) { [string]$meta.assets } elseif ($parentMeta -and $parentMeta.PSObject.Properties['assets']) { [string]$parentMeta.assets } else { '' })
+  $mainClass = $(if ($meta.mainClass) { [string]$meta.mainClass } elseif ($parentMeta) { [string]$parentMeta.mainClass } else { '' })
 
   $libsDir = Join-Path $mc 'libraries'
   $cpList = [Collections.Generic.List[string]]::new()
   $vistos = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-  foreach ($lib in $meta.libraries) {
+  $todasLibs = @()
+  if ($meta.libraries) { $todasLibs += @($meta.libraries) }
+  if ($parentMeta -and $parentMeta.libraries) { $todasLibs += @($parentMeta.libraries) }
+  foreach ($lib in $todasLibs) {
     if (-not (Test-RegraBiblioteca $lib)) { continue }
     $jar = Resolve-CaminhoBiblioteca $libsDir $lib
     if ($jar -and $vistos.Add($jar)) { $cpList.Add($jar) }
   }
   $verJar = Join-Path $verDir "$versao.jar"
-  if (Test-Path $verJar) { $cpList.Add($verJar) }
+  if (Test-Path $verJar) { [void]$vistos.Add($verJar); $cpList.Add($verJar) }
+  elseif ($parentDir -and $parentName) {
+    $parentJar = Join-Path $parentDir "$parentName.jar"
+    if (Test-Path $parentJar) { [void]$vistos.Add($parentJar); $cpList.Add($parentJar) }
+  }
 
   $nat = Join-Path $verDir 'natives'
   $jvmFile = Join-Path $Script:KitDir 'jvm_args.txt'
   New-Item -ItemType Directory -Force -Path $Script:KitDir | Out-Null
   $cpJoined = $cpList -join ';'
-  $jvmLines = @(
+  $jvmLines = [Collections.Generic.List[string]]::new()
+  foreach ($l in @(
     '-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump',
     '-Xss1M', '-Xms1G', '-Xmx3G',
     '-XX:+UnlockDiagnosticVMOptions', '-XX:-UseBASE64Intrinsics', '-XX:StackShadowPages=32',
     '--enable-native-access=ALL-UNNAMED', '--add-exports', 'java.base/jdk.internal.misc=ALL-UNNAMED',
-    "`"-Djava.library.path=$($nat -replace '\\','\\')\\java`"",
-    "`"-Djna.tmpdir=$($nat -replace '\\','\\')\\jna`"",
-    "`"-Dorg.lwjgl.system.SharedLibraryExtractPath=$($nat -replace '\\','\\')\\lwjgl`"",
-    "`"-Dio.netty.native.workdir=$($nat -replace '\\','\\')\\netty`"",
     '-Dminecraft.launcher.brand=MC-SplitKit',
-    "-Dminecraft.launcher.version=$Script:KitVersao",
-    '"-DFabricMcEmu= net.minecraft.client.main.Main "',
-    '-cp',
-    "`"$($cpJoined -replace '\\','\\')`""
-  )
+    "-Dminecraft.launcher.version=$Script:KitVersao"
+  )) { $jvmLines.Add($l) }
+  if (Test-Path (Join-Path $nat 'java'))  { $jvmLines.Add("`"-Djava.library.path=$($nat -replace '\\','\\')\\java`"") }
+  elseif (Test-Path $nat)                { $jvmLines.Add("`"-Djava.library.path=$($nat -replace '\\','\\')`"") }
+  if (Test-Path (Join-Path $nat 'jna'))   { $jvmLines.Add("`"-Djna.tmpdir=$($nat -replace '\\','\\')\\jna`"") }
+  if (Test-Path (Join-Path $nat 'lwjgl')) { $jvmLines.Add("`"-Dorg.lwjgl.system.SharedLibraryExtractPath=$($nat -replace '\\','\\')\\lwjgl`"") }
+  if (Test-Path (Join-Path $nat 'netty')) { $jvmLines.Add("`"-Dio.netty.native.workdir=$($nat -replace '\\','\\')\\netty`"") }
+  if ($mainClass -like '*fabric*')        { $jvmLines.Add('"-DFabricMcEmu= net.minecraft.client.main.Main "') }
+  $jvmLines.Add('-cp')
+  $jvmLines.Add("`"$($cpJoined -replace '\\','\\')`"")
   [IO.File]::WriteAllText($jvmFile, ($jvmLines -join "`n"), [Text.UTF8Encoding]::new($false))
 
   $rects = @(Get-RetangulosJogadores $cfg)
@@ -371,12 +420,12 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
     $args = @(
       "-Dcontrolify.debug.profile=$i",
       "@$jvmFile",
-      $meta.mainClass,
+      $mainClass,
       '--username', $nome,
       '--version', "`"$versao`"",
       '--gameDir', "`"$gameDir`"",
       '--assetsDir', "`"$(Join-Path $mc 'assets')`"",
-      '--assetIndex', [string]$meta.assetIndex.id,
+      '--assetIndex', $assetId,
       '--uuid', $uuid,
       '--accessToken', '0',
       '--userType', 'legacy',
