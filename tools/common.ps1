@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.10'
+$Script:KitVersao = '0.1.11'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -537,16 +537,35 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
     Get-ChildItem $ctrlDir -Filter 'profile-*.*' | Where-Object { $_.Name -match '^profile-(\d+)\.' -and [int]$Matches[1] -gt 2 } | Remove-Item -Force -ErrorAction SilentlyContinue
   }
 
-  # Força SDL3 a usar HIDAPI nativo para PS5 DualSense / PS4 DualShock 4 (evita bloqueio do Windows GameInput).
-  $env:SDL_JOYSTICK_HIDAPI = '1'
-  $env:SDL_JOYSTICK_HIDAPI_PS5 = '1'
-  $env:SDL_JOYSTICK_HIDAPI_PS4 = '1'
-  $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '1'
-  $env:SDL_JOYSTICK_GAMEINPUT = '0'
-
   $pids = @()
   for ($i = 0; $i -lt 2; $i++) {
-    $nome = $(if ($cfg.jogadores[$i].nome) { [string]$cfg.jogadores[$i].nome } else { "Jogador$($i+1)" })
+    $j = $cfg.jogadores[$i]
+    $somenteTeclado = ([bool]$j.teclado -and -not [string]$j.controle)
+    if ($somenteTeclado) {
+      # Isolamento total: janela exclusiva de teclado/mouse não lê nenhum controle via SDL3.
+      $env:SDL_JOYSTICK_HIDAPI = '0'
+      $env:SDL_JOYSTICK_HIDAPI_PS5 = '0'
+      $env:SDL_JOYSTICK_HIDAPI_PS4 = '0'
+      $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '0'
+      $env:SDL_JOYSTICK_XINPUT = '0'
+      $env:SDL_JOYSTICK_DINPUT = '0'
+      $env:SDL_JOYSTICK_RAWINPUT = '0'
+      $env:SDL_JOYSTICK_WGI = '0'
+      $env:SDL_JOYSTICK_GAMEINPUT = '0'
+    } else {
+      # Janela com controle: força HIDAPI nativo para PS5 DualSense / PS4 DualShock 4 e XInput para Xbox.
+      $env:SDL_JOYSTICK_HIDAPI = '1'
+      $env:SDL_JOYSTICK_HIDAPI_PS5 = '1'
+      $env:SDL_JOYSTICK_HIDAPI_PS4 = '1'
+      $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '1'
+      $env:SDL_JOYSTICK_XINPUT = '1'
+      $env:SDL_JOYSTICK_DINPUT = '1'
+      $env:SDL_JOYSTICK_RAWINPUT = '1'
+      $env:SDL_JOYSTICK_WGI = '1'
+      $env:SDL_JOYSTICK_GAMEINPUT = '0'
+    }
+
+    $nome = $(if ($j.nome) { [string]$j.nome } else { "Jogador$($i+1)" })
     $uuid = Get-OfflineUuid $nome
     $gameDir = Get-PastaPerfil $mc $cfg $nome
     $args = @(
