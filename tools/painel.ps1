@@ -233,7 +233,8 @@ $btCheckUpd  = New-Btn $cardCfg 'Verificar atualização' 388 222 210 32 $false
 
 # ---------- RODAPÉ FIXO ----------
 $status = New-Lbl $form '' 22 394 616 20 $fSub $cMuted
-$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 420 156 36 $false
+$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 420 154 36 $false
+$btShaders = New-Btn $form 'Shaders' 184 420 142 36 $false
 $btSalvar  = New-Btn $form 'Salvar' 334 420 120 36 $false
 $btIniciar = New-Btn $form 'Iniciar 2 jogadores' 462 420 176 36 $true
 
@@ -416,6 +417,36 @@ $btPastaMc.Add_Click({
   })
   $menuPastas.Show($btPastaMc, (New-Object Drawing.Point(0, -$menuPastas.PreferredSize.Height)))
 })
+$btShaders.Add_Click({
+  $menuSh = New-Object Windows.Forms.ContextMenuStrip
+  foreach ($sh in $Script:ShadersRecomendados) {
+    $mi = $menuSh.Items.Add("Baixar e aplicar: $($sh.Nome)")
+    $idCap = $sh.Id; $nomeCap = $sh.Nome
+    $mi.Add_Click({
+      $status.ForeColor = $cMuted; $status.Text = "Baixando Iris, Sodium e $nomeCap..."; $form.Refresh()
+      try {
+        [void](Install-PacoteShader $Script:mc $idCap)
+        $status.ForeColor = $cVerde; $status.Text = "Shader aplicado: $nomeCap (pronto ao abrir o jogo)."
+      } catch {
+        $status.ForeColor = $cErro; $status.Text = "Erro ao instalar shader: $($_.Exception.Message)"
+      }
+    }.GetNewClosure())
+  }
+  [void]$menuSh.Items.Add((New-Object Windows.Forms.ToolStripSeparator))
+  $miOff = $menuSh.Items.Add('Desativar shaders')
+  $miOff.Add_Click({
+    Set-IrisPropriedade $Script:mc @{ 'enableShaders' = 'false' }
+    $status.ForeColor = $cMuted; $status.Text = 'Shaders desativados no iris.properties.'
+  })
+  $miPastaSh = $menuSh.Items.Add('Abrir pasta shaderpacks')
+  $miPastaSh.Add_Click({
+    $p = Join-Path $Script:mc 'shaderpacks'
+    New-Item -ItemType Directory -Force -Path $p | Out-Null
+    Start-Process explorer.exe $p
+  })
+  $menuSh.Show($btShaders, (New-Object Drawing.Point(0, -$menuSh.PreferredSize.Height)))
+})
+
 $btUpdateTopo.Add_Click({ Invoke-AplicarRelease $Script:releaseNova })
 $btCheckUpd.Add_Click({ Test-AtualizacaoRelease -Manual })
 $btAtualizar.Add_Click({

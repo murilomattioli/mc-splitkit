@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.8'
+$Script:KitVersao = '0.1.9'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -11,6 +11,17 @@ $Script:Mods = @(
   @{ Nome = 'Fabric API'; Prefixo = 'fabric-api-';                      Arquivo = 'fabric-api-0.168.0+26.3.jar';                       Url = 'https://cdn.modrinth.com/data/P7dR8mSH/versions/MkVuWdxf/fabric-api-0.168.0%2B26.3.jar' },
   @{ Nome = 'YACL';       Prefixo = 'yet_another_config_lib_v3-';       Arquivo = 'yet_another_config_lib_v3-3.9.7+26.3-fabric.jar';    Url = 'https://cdn.modrinth.com/data/1eAoo2KR/versions/s9SjoFu1/yet_another_config_lib_v3-3.9.7%2B26.3-fabric.jar' },
   @{ Nome = 'Controlify'; Prefixo = 'controlify-';                      Arquivo = 'controlify-3.5.3+mc26.3-universal.jar';              Url = 'https://cdn.modrinth.com/data/DOUdJVEm/versions/fo76vL20/controlify-3.5.3%2Bmc26.3-universal.jar' }
+)
+
+# Mods de shader compatíveis para Minecraft 26.3 (Iris 1.11.7 + Sodium 0.9.2). Fonte: Modrinth.
+$Script:ModsShader = @(
+  @{ Nome = 'Sodium'; Prefixo = 'sodium-fabric-'; Arquivo = 'sodium-fabric-0.9.2+mc26.3.jar'; Url = 'https://cdn.modrinth.com/data/AANobbMI/versions/bAZQdGpg/sodium-fabric-0.9.2%2Bmc26.3.jar' },
+  @{ Nome = 'Iris';   Prefixo = 'iris-fabric-';   Arquivo = 'iris-fabric-1.11.7+mc26.3.jar';  Url = 'https://cdn.modrinth.com/data/YL57xq9U/versions/vTN4NRGW/iris-fabric-1.11.7%2Bmc26.3.jar' }
+)
+
+$Script:ShadersRecomendados = @(
+  @{ Id = 'bsl';    Nome = 'BSL Shaders (Recomendado)';      Arquivo = 'BSL_v10.1.8.zip';          Url = 'https://cdn.modrinth.com/data/Q1vvjJYV/versions/Y68yiql9/BSL_v10.1.8.zip' },
+  @{ Id = 'makeup'; Nome = 'MakeUp - Ultra Fast (Mais leve)'; Arquivo = 'MakeUp-UltraFast-9.6b.zip'; Url = 'https://cdn.modrinth.com/data/izsIPI7a/versions/lmC9ppNR/MakeUp-UltraFast-9.6b.zip' }
 )
 
 function Get-PastaMinecraft {
@@ -85,6 +96,61 @@ function Install-ModsKit([string]$mc) {
     $instalados += $m.Nome
   }
   return $instalados
+}
+
+function Set-IrisPropriedade([string]$mc, [hashtable]$pares) {
+  $cfgDir = Join-Path $mc 'config'
+  New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+  $p = Join-Path $cfgDir 'iris.properties'
+  $linhas = @(); if (Test-Path $p) { $linhas = @(Get-Content $p -Encoding UTF8) }
+  foreach ($chave in $pares.Keys) {
+    $val = $pares[$chave]
+    $achou = $false
+    $linhas = $linhas | ForEach-Object { if ($_ -like "${chave}=*") { $achou = $true; "${chave}=$val" } else { $_ } }
+    if (-not $achou) { $linhas += "${chave}=$val" }
+  }
+  [IO.File]::WriteAllLines($p, [string[]]$linhas, [Text.UTF8Encoding]::new($false))
+}
+
+function Install-PacoteShader([string]$mc, [string]$idShader) {
+  $sh = $Script:ShadersRecomendados | Where-Object { $_.Id -eq $idShader } | Select-Object -First 1
+  if (-not $sh) { throw "Shader desconhecido: $idShader" }
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+  # 1. Instala Sodium 0.9.2 + Iris 1.11.7 (movendo versões conflitantes para .kit-antigos)
+  $pastaMods = Join-Path $mc 'mods'
+  New-Item -ItemType Directory -Force -Path $pastaMods | Out-Null
+  $cacheMods = Join-Path $Script:KitDir 'mods'
+  New-Item -ItemType Directory -Force -Path $cacheMods | Out-Null
+  foreach ($m in $Script:ModsShader) {
+    $alvo = Join-Path $pastaMods $m.Arquivo
+    $antigos = Get-ChildItem $pastaMods -File -Filter "$($m.Prefixo)*.jar" -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne $m.Arquivo }
+    if ($antigos) {
+      $bak = Join-Path $pastaMods '.kit-antigos'; New-Item -ItemType Directory -Force -Path $bak | Out-Null
+      $antigos | Move-Item -Destination $bak -Force
+    }
+    if (-not (Test-Path $alvo)) {
+      $local = Join-Path $cacheMods $m.Arquivo
+      if (-not (Test-Path $local)) { Invoke-WebRequest -UseBasicParsing -Uri $m.Url -OutFile $local -TimeoutSec 30 }
+      Copy-Item $local $alvo -Force
+    }
+  }
+
+  # 2. Baixa o shaderpack para .minecraft\shaderpacks
+  $pastaSh = Join-Path $mc 'shaderpacks'
+  New-Item -ItemType Directory -Force -Path $pastaSh | Out-Null
+  $cacheSh = Join-Path $Script:KitDir 'shaderpacks'
+  New-Item -ItemType Directory -Force -Path $cacheSh | Out-Null
+  $alvoSh = Join-Path $pastaSh $sh.Arquivo
+  if (-not (Test-Path $alvoSh)) {
+    $localSh = Join-Path $cacheSh $sh.Arquivo
+    if (-not (Test-Path $localSh)) { Invoke-WebRequest -UseBasicParsing -Uri $sh.Url -OutFile $localSh -TimeoutSec 45 }
+    Copy-Item $localSh $alvoSh -Force
+  }
+
+  # 3. Ativa automaticamente no iris.properties
+  Set-IrisPropriedade $mc @{ 'enableShaders' = 'true'; 'shaderPack' = $sh.Arquivo }
+  return $sh.Nome
 }
 
 function Read-KitConfig {
