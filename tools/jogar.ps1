@@ -1,4 +1,4 @@
-# MC SplitKit - inicia os 2 jogadores direto, divide a tela sem bordas e mantém acima da barra/dock enquanto estiverem em foco.
+﻿# MC SplitKit - inicia os 2 jogadores direto, divide a tela sem bordas e mantém acima da barra/dock enquanto estiverem em foco.
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 Get-Process javaw -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

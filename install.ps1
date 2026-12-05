@@ -1,4 +1,4 @@
-# MC SplitKit - instalador
+﻿# MC SplitKit - instalador
 # Coloca Fabric API, YACL e Controlify na pasta de mods do Minecraft (TLauncher ou launcher oficial)
 # e ajusta o jogo para não pausar quando a janela perde o foco. Não mexe em contas nem no launcher.
 param([string]$PastaMinecraft)

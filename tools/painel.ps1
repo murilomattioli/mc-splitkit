@@ -1,4 +1,4 @@
-# MC SplitKit - painel HUD em 3 passos (Jogadores, Galeria, Jogo e Tela) + bandeja + F8.
+﻿# MC SplitKit - painel HUD em 3 passos (Jogadores, Galeria, Jogo e Tela) + bandeja + F8.
 param([switch]$Captura, [switch]$SegundoPlano, [int]$AbaInicial = 0)
 . (Join-Path $PSScriptRoot 'common.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -96,8 +96,10 @@ function New-Combo($pai, $x, $y, $w) {
 }
 
 # ---------- cabeçalho + abas ----------
-[void](New-Lbl $form 'MC SplitKit' 22 14 220 26 $fTitulo $cTexto)
-[void](New-Lbl $form 'F8 abre ou oculta o HUD por cima do jogo' 22 40 320 18 $fSub $cMuted)
+[void](New-Lbl $form "MC SplitKit v$Script:KitVersao" 22 14 260 26 $fTitulo $cTexto)
+[void](New-Lbl $form 'F8 abre ou oculta o HUD por cima do jogo' 22 40 340 18 $fSub $cMuted)
+$btUpdateTopo = New-Btn $form 'Atualizar' 448 16 190 34 $true
+$btUpdateTopo.Visible = $false
 
 $tabBtns = @()
 $tabNomes = @('1. Jogadores', '2. Galeria de Perfis', '3. Jogo e Tela')
@@ -207,6 +209,7 @@ $chkTravarMouse.Location = '18,184'; $chkTravarMouse.Checked = [bool]$cfg.travar
 
 $btAtualizar = New-Btn $cardCfg 'Atualizar controles' 18 222 170 32 $false
 $btJanelas   = New-Btn $cardCfg 'Reorganizar janelas' 198 222 180 32 $false
+$btCheckUpd  = New-Btn $cardCfg 'Verificar atualização' 388 222 210 32 $false
 
 # ---------- RODAPÉ FIXO ----------
 $status = New-Lbl $form '' 22 394 616 20 $fSub $cMuted
@@ -314,6 +317,48 @@ $btAbrirGal.Add_Click({
   Start-Process explorer.exe (Join-Path (Get-PastaPerfil $mc $cfg $p.nome) 'saves')
 })
 
+$Script:releaseNova = $null
+$Script:pastaApp = Split-Path -Parent $PSScriptRoot
+
+function Invoke-AplicarRelease($rel) {
+  if (-not $rel) { return }
+  $msg = "Nova versão disponível: $($rel.Tag) (atual: v$Script:KitVersao).`n`nDeseja atualizar o MC SplitKit agora?`nSuas configurações e saves serão preservados."
+  $res = [Windows.Forms.MessageBox]::Show($form, $msg, 'Atualização do MC SplitKit', 'YesNo', 'Question')
+  if ($res -ne 'Yes') { return }
+  $status.ForeColor = $cMuted; $status.Text = "Baixando atualização $($rel.Tag)..."
+  $form.Refresh()
+  try {
+    [void](Install-AtualizacaoRelease $rel $Script:pastaApp)
+    [Windows.Forms.MessageBox]::Show($form, "MC SplitKit atualizado para $($rel.Tag). O HUD será reiniciado.", 'Atualização concluída', 'OK', 'Information') | Out-Null
+    $Script:sairDeVerdade = $true
+    Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`""
+    $form.Close()
+  } catch {
+    $status.ForeColor = $cErro; $status.Text = "Falha ao atualizar: $($_.Exception.Message)"
+  }
+}
+
+function Test-AtualizacaoRelease([switch]$Manual) {
+  if (-not $Manual -and (Test-Path (Join-Path $Script:pastaApp 'noupdate'))) { return }
+  if ($Manual) { $status.ForeColor = $cMuted; $status.Text = 'Verificando releases no GitHub...'; $form.Refresh() }
+  $rel = Get-ReleaseMaisRecente
+  if (-not $rel) {
+    if ($Manual) { $status.ForeColor = $cMuted; $status.Text = "Nenhuma release publicada ainda (atual: v$Script:KitVersao)." }
+    return
+  }
+  if ($rel.Disponivel) {
+    $Script:releaseNova = $rel
+    $btUpdateTopo.Text = "Atualizar para $($rel.Tag)"
+    $btUpdateTopo.Visible = $true
+    $status.ForeColor = $cVerde; $status.Text = "Nova versão disponível: $($rel.Tag)."
+    Invoke-AplicarRelease $rel
+  } elseif ($Manual) {
+    $status.ForeColor = $cMuted; $status.Text = "Você já está na versão mais recente (v$Script:KitVersao)."
+  }
+}
+
+$btUpdateTopo.Add_Click({ Invoke-AplicarRelease $Script:releaseNova })
+$btCheckUpd.Add_Click({ Test-AtualizacaoRelease -Manual })
 $btAtualizar.Add_Click({ Update-ListaControles; Update-ListaMonitores; $status.ForeColor = $cMuted; $status.Text = "$($Script:controles.Count) controle(s) | $($Script:monitores.Count) monitor(es) detectado(s)." })
 $btJanelas.Add_Click({ $r = Set-JanelasLadoALado -Forcar; if ($r) { $status.ForeColor = $cMuted; $status.Text = $r } })
 $btSalvar.Add_Click({ [void](Save-PainelConfig) })
@@ -382,6 +427,13 @@ if ($SegundoPlano) {
   $form.Add_Shown({
     if (-not $Script:iniciadoOculto) { $Script:iniciadoOculto = $true; $form.Hide() }
   })
+} else {
+  $updTimer = New-Object Windows.Forms.Timer; $updTimer.Interval = 1200
+  $updTimer.Add_Tick({
+    $updTimer.Stop(); $updTimer.Dispose()
+    Test-AtualizacaoRelease
+  })
+  $form.Add_Shown({ $updTimer.Start() })
 }
 
 try {

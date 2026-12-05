@@ -1,7 +1,8 @@
-# MC SplitKit - funções compartilhadas (instalador e painel)
+﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
 $Script:KitVersao = '0.1.0'
+$Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
 
@@ -457,5 +458,76 @@ function Set-TopoSplitscreen([IntPtr[]]$handles, [bool]$noTopo) {
     if ($h -ne [IntPtr]::Zero) {
       [void][KitWin32]::SetWindowPos($h, $z, 0, 0, 0, 0, 0x0013)
     }
+  }
+}
+
+function Write-UpdateLog([string]$texto) {
+  try {
+    New-Item -ItemType Directory -Force -Path $Script:KitDir | Out-Null
+    $linha = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $texto"
+    Add-Content -LiteralPath (Join-Path $Script:KitDir 'update.log') -Value $linha -Encoding UTF8
+  } catch { }
+}
+
+function Compare-KitVersao([string]$local, [string]$remota) {
+  try {
+    $a = [version](($local  -replace '^[vV]', '') -replace '-.*$', '')
+    $b = [version](($remota -replace '^[vV]', '') -replace '-.*$', '')
+    return ($b -gt $a)
+  } catch { return $false }
+}
+
+function Get-ReleaseMaisRecente {
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $url = "https://api.github.com/repos/$Script:KitRepo/releases/latest"
+    $hdr = @{ 'User-Agent' = "MC-SplitKit/$Script:KitVersao"; 'Accept' = 'application/vnd.github+json' }
+    $r = Invoke-RestMethod -Uri $url -Headers $hdr -TimeoutSec 5
+    if (-not $r -or -not $r.tag_name -or $r.draft -or $r.prerelease) { return $null }
+    $tag = [string]$r.tag_name
+    $ver = ($tag -replace '^[vV]', '')
+    $zipAsset = @($r.assets | Where-Object { $_.name -like '*.zip' } | Select-Object -First 1)
+    $zipUrl = $(if ($zipAsset.Count -gt 0 -and $zipAsset[0].browser_download_url) { [string]$zipAsset[0].browser_download_url } else { [string]$r.zipball_url })
+    return [pscustomobject]@{
+      Tag        = $tag
+      Versao     = $ver
+      Url        = [string]$r.html_url
+      ZipUrl     = $zipUrl
+      Notas      = [string]$r.body
+      Disponivel = (Compare-KitVersao $Script:KitVersao $ver)
+    }
+  } catch {
+    return $null
+  }
+}
+
+function Install-AtualizacaoRelease($rel, [string]$pastaApp) {
+  if (-not $rel -or -not $rel.ZipUrl) { throw 'URL da release indisponível.' }
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  Write-UpdateLog "Iniciando atualização v$Script:KitVersao -> $($rel.Tag) ($($rel.ZipUrl))"
+  $tmp = Join-Path $env:TEMP ("mc-splitkit-upd-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+  $zip = Join-Path $tmp 'release.zip'
+  $ext = Join-Path $tmp 'src'
+  New-Item -ItemType Directory -Force -Path $ext | Out-Null
+  try {
+    $hdr = @{ 'User-Agent' = "MC-SplitKit/$Script:KitVersao" }
+    Invoke-WebRequest -UseBasicParsing -Uri $rel.ZipUrl -Headers $hdr -OutFile $zip -TimeoutSec 30
+    Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force
+    $raiz = $ext
+    if (-not (Test-Path (Join-Path $raiz 'install.ps1'))) {
+      $sub = Get-ChildItem $ext -Directory | Select-Object -First 1
+      if ($sub -and (Test-Path (Join-Path $sub.FullName 'install.ps1'))) { $raiz = $sub.FullName }
+    }
+    if (-not (Test-Path (Join-Path $raiz 'tools\painel.ps1'))) { throw 'Pacote da release inválido (tools\painel.ps1 ausente).' }
+    Get-ChildItem $raiz -Force | Where-Object { $_.Name -notin @('.git', '.github') } | ForEach-Object {
+      Copy-Item -LiteralPath $_.FullName -Destination $pastaApp -Recurse -Force
+    }
+    Write-UpdateLog "Atualização aplicada com sucesso para $($rel.Tag)"
+    return $true
+  } catch {
+    Write-UpdateLog "Erro ao atualizar: $($_.Exception.Message)"
+    throw
+  } finally {
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
