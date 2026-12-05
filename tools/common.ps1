@@ -31,11 +31,11 @@ function Get-PastaControlify([string]$mc) { Join-Path $mc 'config\controlify' }
 function Read-KitConfig {
   $padrao = [ordered]@{
     perfis = @(
-      [ordered]@{ nome = 'ElDiamba'; usaSavesPadrao = $true },
+      [ordered]@{ nome = 'Jogador1'; usaSavesPadrao = $true },
       [ordered]@{ nome = 'Jogador2'; usaSavesPadrao = $false }
     )
     jogadores = @(
-      [ordered]@{ nome = 'ElDiamba'; teclado = $true;  controle = '' },
+      [ordered]@{ nome = 'Jogador1'; teclado = $true;  controle = '' },
       [ordered]@{ nome = 'Jogador2'; teclado = $false; controle = '' }
     )
     organizarJanelas = $true
@@ -51,7 +51,7 @@ function Read-KitConfig {
       $c = Get-Content $Script:KitConfig -Raw -Encoding UTF8 | ConvertFrom-Json
       for ($i = 0; $i -lt $c.jogadores.Count; $i++) {
         if (-not $c.jogadores[$i].PSObject.Properties['nome'] -or -not $c.jogadores[$i].nome) {
-          $c.jogadores[$i] | Add-Member -Force -NotePropertyName nome -NotePropertyValue $(if ($i -eq 0) { 'ElDiamba' } else { "Jogador$($i+1)" })
+          $c.jogadores[$i] | Add-Member -Force -NotePropertyName nome -NotePropertyValue "Jogador$($i+1)"
         }
       }
       if (-not $c.PSObject.Properties['perfis'] -or -not $c.perfis -or $c.perfis.Count -eq 0) {
@@ -163,6 +163,28 @@ function Get-ControlesConhecidos([string]$mc) {
     }
   }
   return ($lista | Sort-Object Visto -Descending)
+}
+
+function Get-ControlesConectadosWindows {
+  # Detecta controles conectados agora via USB/Bluetooth (incluindo PS5 DualSense e PS4 DualShock 4 nativos via VID_054C).
+  $devs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+    $_.Status -eq 'OK' -and (
+      $_.InstanceId -match 'VID_054C&PID_(0CE6|0DF2|05C4|09CC|0BA0)' -or
+      ($_.Class -in @('XnaComposite', 'XboxComposite')) -or
+      ($_.Class -eq 'HIDClass' -and $_.FriendlyName -match 'DualSense|DualShock|Wireless Controller|PlayStation|Game Controller|Gamepad')
+    )
+  })
+  $nomes = [Collections.Generic.List[string]]::new()
+  foreach ($d in $devs) {
+    $id = [string]$d.InstanceId
+    $rotulo = if ($id -match 'VID_054C&PID_0CE6') { 'PS5 DualSense' }
+              elseif ($id -match 'VID_054C&PID_0DF2') { 'PS5 DualSense Edge' }
+              elseif ($id -match 'VID_054C&PID_(05C4|09CC|0BA0)') { 'PS4 DualShock 4' }
+              elseif ($d.FriendlyName) { [string]$d.FriendlyName }
+              else { 'Controle' }
+    if (-not $nomes.Contains($rotulo)) { $nomes.Add($rotulo) }
+  }
+  return @($nomes)
 }
 
 function Get-PerfisControlify([string]$mc) {

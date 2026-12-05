@@ -359,7 +359,13 @@ function Test-AtualizacaoRelease([switch]$Manual) {
 
 $btUpdateTopo.Add_Click({ Invoke-AplicarRelease $Script:releaseNova })
 $btCheckUpd.Add_Click({ Test-AtualizacaoRelease -Manual })
-$btAtualizar.Add_Click({ Update-ListaControles; Update-ListaMonitores; $status.ForeColor = $cMuted; $status.Text = "$($Script:controles.Count) controle(s) | $($Script:monitores.Count) monitor(es) detectado(s)." })
+$btAtualizar.Add_Click({
+  Update-ListaControles; Update-ListaMonitores
+  $winCtrls = @(Get-ControlesConectadosWindows)
+  $status.ForeColor = $cMuted
+  $extra = $(if ($winCtrls.Count -gt 0) { " | Conectados agora: $($winCtrls -join ', ')" } else { '' })
+  $status.Text = "$($Script:controles.Count) no Controlify | $($Script:monitores.Count) monitor(es)$extra"
+})
 $btJanelas.Add_Click({ $r = Set-JanelasLadoALado -Forcar; if ($r) { $status.ForeColor = $cMuted; $status.Text = $r } })
 $btSalvar.Add_Click({ [void](Save-PainelConfig) })
 $btIniciar.Add_Click({
