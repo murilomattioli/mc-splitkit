@@ -238,11 +238,15 @@ function Update-GaleriaPerfis {
 function Update-ListaControles {
   $controles = @(Get-ControlesConhecidos $mc)
   for ($i = 0; $i -lt 2; $i++) {
-    $cb = $linhas[$i].Controle; $cb.Items.Clear(); [void]$cb.Items.Add('Sem controle')
-    $sel = 0; $n = 1
+    $cb = $linhas[$i].Controle; $cb.Items.Clear()
+    [void]$cb.Items.Add('Sem controle')
+    [void]$cb.Items.Add('Automático (detectar ao abrir)')
+    $atual = [string]$cfg.jogadores[$i].controle
+    $sel = if ($atual -eq '__auto__' -or (-not $atual -and -not $cfg.jogadores[$i].teclado)) { 1 } else { 0 }
+    $n = 2
     foreach ($c in $controles) {
-      [void]$cb.Items.Add(("{0}. {1}" -f $n, ($(if ($c.Nome) { $c.Nome } else { 'Controle' }))))
-      if ($c.Uid -eq $cfg.jogadores[$i].controle) { $sel = $n }
+      [void]$cb.Items.Add(("{0}. {1}" -f ($n - 1), ($(if ($c.Nome) { $c.Nome } else { 'Controle' }))))
+      if ($c.Uid -eq $atual) { $sel = $n }
       $n++
     }
     $cb.SelectedIndex = $sel
@@ -274,7 +278,7 @@ function Save-PainelConfig {
     $cfg.jogadores[$i].nome = [string]$linhas[$i].Perfil.SelectedItem
     $cfg.jogadores[$i].teclado = $linhas[$i].Teclado.Checked
     $idx = $linhas[$i].Controle.SelectedIndex
-    $cfg.jogadores[$i].controle = $(if ($idx -gt 0) { $Script:controles[$idx - 1].Uid } else { '' })
+    $cfg.jogadores[$i].controle = if ($idx -eq 1) { '__auto__' } elseif ($idx -gt 1) { $Script:controles[$idx - 2].Uid } else { '' }
   }
   $divValor = switch ($cbDiv.SelectedIndex) { 1 { 'horizontal' } 2 { 'monitores' } default { 'vertical' } }
   $cfg | Add-Member -Force -NotePropertyName versao -NotePropertyValue ([string]$cbVer.SelectedItem)

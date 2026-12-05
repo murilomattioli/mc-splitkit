@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.2'
+$Script:KitVersao = '0.1.3'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -36,7 +36,7 @@ function Read-KitConfig {
     )
     jogadores = @(
       [ordered]@{ nome = 'Jogador1'; teclado = $true;  controle = '' },
-      [ordered]@{ nome = 'Jogador2'; teclado = $false; controle = '' }
+      [ordered]@{ nome = 'Jogador2'; teclado = $false; controle = '__auto__' }
     )
     organizarJanelas = $true
     divisao = 'vertical'
@@ -87,7 +87,7 @@ function Test-Kit($cfg) {
   $comTeclado = @($cfg.jogadores | Where-Object { $_.teclado }).Count
   if ($comTeclado -gt 1) { $erros += 'Só um jogador pode usar teclado e mouse.' }
   if ($cfg.jogadores[0].nome -eq $cfg.jogadores[1].nome) { $erros += 'Jogador 1 e Jogador 2 precisam de perfis diferentes.' }
-  $ctrls = @($cfg.jogadores | Where-Object { $_.controle } | ForEach-Object { $_.controle })
+  $ctrls = @($cfg.jogadores | Where-Object { $_.controle -and $_.controle -ne '__auto__' } | ForEach-Object { $_.controle })
   if ($ctrls.Count -ne @($ctrls | Select-Object -Unique).Count) { $erros += 'O mesmo controle está em dois jogadores.' }
   for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
     $j = $cfg.jogadores[$i]
@@ -216,9 +216,14 @@ function Set-ControlesNoControlify([string]$mc, $cfg) {
   for ($i = 0; $i -lt $cfg.jogadores.Count; $i++) {
     $j = $cfg.jogadores[$i]; $p = $perfis[$i]
     $obj = Read-JsonArquivo $p.Caminho
-    $uid = $(if ($j.controle) { $j.controle } else { '__sem_controle__' })
-    if ($obj.PSObject.Properties['controller_uid']) { $obj.controller_uid = $uid }
-    else { $obj | Add-Member -NotePropertyName controller_uid -NotePropertyValue $uid }
+    if ($j.controle -eq '__auto__') {
+      # Deixa livre para o Controlify detectar automaticamente (ex.: PS5 DualSense na 1ª abertura).
+      if ($obj.PSObject.Properties['controller_uid']) { $obj.PSObject.Properties.Remove('controller_uid') }
+    } else {
+      $uid = $(if ($j.controle) { $j.controle } else { '__sem_controle__' })
+      if ($obj.PSObject.Properties['controller_uid']) { $obj.controller_uid = $uid }
+      else { $obj | Add-Member -NotePropertyName controller_uid -NotePropertyValue $uid }
+    }
     if ($obj.PSObject.Properties['name']) { $obj.name = "Jogador $($i+1)" }
     else { $obj | Add-Member -NotePropertyName name -NotePropertyValue "Jogador $($i+1)" }
     Write-JsonArquivo $p.Caminho $obj
