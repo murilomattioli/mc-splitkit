@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.11'
+$Script:KitVersao = '0.1.12'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -322,6 +322,13 @@ function Set-ControlesNoControlify([string]$mc, $cfg) {
   $shared = Read-JsonArquivo $sharedPath
   if (-not $shared) { return 'Abra o jogo uma vez com o kit instalado para o Controlify criar a configuração.' }
 
+  # Garante out_of_focus_input e mixed_input antes mesmo de checar os arquivos profile-*.json.
+  $g = $shared.global
+  foreach ($par in @(@('out_of_focus_input', $true), @('mixed_input', $true), @('show_splitscreen_ad', $false))) {
+    if ($g.PSObject.Properties[$par[0]]) { $g.($par[0]) = $par[1] } else { $g | Add-Member -NotePropertyName $par[0] -NotePropertyValue $par[1] }
+  }
+  Write-JsonArquivo $sharedPath $shared
+
   $perfis = @(Get-PerfisControlify $mc)
   while ($perfis.Count -lt $cfg.jogadores.Count) {
     # Cria o perfil que falta copiando o primeiro, sem controle definido.
@@ -552,8 +559,9 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
       $env:SDL_JOYSTICK_RAWINPUT = '0'
       $env:SDL_JOYSTICK_WGI = '0'
       $env:SDL_JOYSTICK_GAMEINPUT = '0'
+      $env:SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '0'
     } else {
-      # Janela com controle: força HIDAPI nativo para PS5 DualSense / PS4 DualShock 4 e XInput para Xbox.
+      # Janela com controle: força HIDAPI nativo para PS5/PS4, XInput para Xbox e eventos fora de foco no SDL3.
       $env:SDL_JOYSTICK_HIDAPI = '1'
       $env:SDL_JOYSTICK_HIDAPI_PS5 = '1'
       $env:SDL_JOYSTICK_HIDAPI_PS4 = '1'
@@ -563,6 +571,7 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
       $env:SDL_JOYSTICK_RAWINPUT = '1'
       $env:SDL_JOYSTICK_WGI = '1'
       $env:SDL_JOYSTICK_GAMEINPUT = '0'
+      $env:SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
     }
 
     $nome = $(if ($j.nome) { [string]$j.nome } else { "Jogador$($i+1)" })
