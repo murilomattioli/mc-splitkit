@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.16'
+$Script:KitVersao = '0.1.17'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -594,11 +594,13 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
       $env:SDL_JOYSTICK_HIDAPI_PS5 = '0'
       $env:SDL_JOYSTICK_HIDAPI_PS4 = '0'
       $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '0'
-      $env:SDL_JOYSTICK_XINPUT = '0'
-      $env:SDL_JOYSTICK_DINPUT = '0'
+      # Nomes reais do SDL 3.4 (testados com o SDL3.dll do Controlify): XInput, DirectInput e GameInput (GAMEINPUT_RAW).
+      $env:SDL_XINPUT_ENABLED = '0'
+      $env:SDL_JOYSTICK_DIRECTINPUT = '0'
       $env:SDL_JOYSTICK_RAWINPUT = '0'
       $env:SDL_JOYSTICK_WGI = '0'
       $env:SDL_JOYSTICK_GAMEINPUT = '0'
+      $env:SDL_JOYSTICK_GAMEINPUT_RAW = '0'
       $env:SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '0'
     } else {
       # Janela com controle: força HIDAPI nativo para PS5/PS4, XInput para Xbox e eventos fora de foco no SDL3.
@@ -606,8 +608,10 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
       $env:SDL_JOYSTICK_HIDAPI_PS5 = '1'
       $env:SDL_JOYSTICK_HIDAPI_PS4 = '1'
       $env:SDL_JOYSTICK_HIDAPI_PS5_RUMBLE = '1'
-      $env:SDL_JOYSTICK_XINPUT = '1'
-      $env:SDL_JOYSTICK_DINPUT = '1'
+      # Desfaz o bloqueio do P1 (o mesmo processo abre os dois jogos e o ambiente é herdado).
+      $env:SDL_XINPUT_ENABLED = '1'
+      $env:SDL_JOYSTICK_DIRECTINPUT = '1'
+      Remove-Item Env:SDL_JOYSTICK_GAMEINPUT_RAW -ErrorAction SilentlyContinue
       $env:SDL_JOYSTICK_RAWINPUT = '1'
       # WGI (Windows.Gaming.Input) só entrega o controle à janela em foco: desligado para o P2 seguir jogando quando o P1 clica na janela dele.
       $env:SDL_JOYSTICK_WGI = '0'
