@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.15'
+$Script:KitVersao = '0.1.16'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -433,7 +433,8 @@ function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
   foreach ($sub in @('mods', 'config', 'resourcepacks', 'shaderpacks')) {
     $orig = (Join-Path $mc $sub).TrimEnd('\')
     $dest = Join-Path $dir $sub
-    if (-not (Test-Path $orig)) { continue }
+    # Cria a pasta original se ainda não existe (1ª abertura): sem isso o jogo do P2 criava uma config própria e separada.
+    if (-not (Test-Path $orig)) { New-Item -ItemType Directory -Force -Path $orig | Out-Null }
     if (Test-Path $dest) {
       $item = Get-Item -LiteralPath $dest -Force -ErrorAction SilentlyContinue
       if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -442,7 +443,18 @@ function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
         # Junction apontava para uma pasta antiga do Minecraft: remove o link e recria para a pasta atual.
         cmd /c rmdir "`"$dest`"" | Out-Null
       } else {
-        continue
+        # Pasta real criada pelo próprio jogo do P2 (ex.: controlify.json com out_of_focus_input=false): guarda como backup e troca pelo link.
+        $bak = "$dest.kitbak-$(Get-Date -Format 'yyyyMMddHHmmss')"
+        try { Rename-Item -LiteralPath $dest -NewName (Split-Path $bak -Leaf) -ErrorAction Stop } catch { continue }
+        # Leva para a pasta principal só o que ainda não existe lá (sem sobrescrever).
+        Get-ChildItem -LiteralPath $bak -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+          $rel = $_.FullName.Substring($bak.Length).TrimStart('\')
+          $alvo = Join-Path $orig $rel
+          if (-not (Test-Path -LiteralPath $alvo)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $alvo -Parent) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $alvo -Force -ErrorAction SilentlyContinue
+          }
+        }
       }
     }
     cmd /c mklink /J "`"$dest`"" "`"$orig`"" | Out-Null
@@ -454,6 +466,15 @@ function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
   }
   Set-OpcaoMinecraft $dir 'pauseOnLostFocus' 'false'
   Set-OpcaoMinecraft $dir 'inactivityFpsLimit' '"minimized"'
+  # Garante entrada fora de foco na config que este perfil vai ler (pode ter acabado de virar link).
+  $ctlJson = Join-Path $dir 'config\controlify\controlify.json'
+  $sh = Read-JsonArquivo $ctlJson
+  if ($sh -and $sh.global) {
+    foreach ($par in @(@('out_of_focus_input', $true), @('mixed_input', $true))) {
+      if ($sh.global.PSObject.Properties[$par[0]]) { $sh.global.($par[0]) = $par[1] } else { $sh.global | Add-Member -NotePropertyName $par[0] -NotePropertyValue $par[1] }
+    }
+    Write-JsonArquivo $ctlJson $sh
+  }
   return $dir
 }
 
