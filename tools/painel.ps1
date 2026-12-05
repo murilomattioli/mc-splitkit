@@ -190,9 +190,22 @@ function Update-ListaVersoes {
   $versoes = @(Get-VersoesInstaladas $mc)
   foreach ($v in $versoes) { [void]$cbVer.Items.Add($v) }
   $vIdx = $cbVer.Items.IndexOf([string]$cfg.versao)
-  if ($vIdx -ge 0) { $cbVer.SelectedIndex = $vIdx } elseif ($cbVer.Items.Count -gt 0) { $cbVer.SelectedIndex = 0 }
+  if ($vIdx -ge 0) { $cbVer.SelectedIndex = $vIdx }
+  elseif ($cbVer.Items.Count -gt 0) {
+    # Prefere automaticamente uma versão Fabric se existir na lista
+    $fabIdx = -1
+    for ($k = 0; $k -lt $cbVer.Items.Count; $k++) { if ([string]$cbVer.Items[$k] -match 'fabric') { $fabIdx = $k; break } }
+    $cbVer.SelectedIndex = $(if ($fabIdx -ge 0) { $fabIdx } else { 0 })
+  }
 }
 Update-ListaVersoes
+$cbVer.Add_SelectedIndexChanged({
+  $v = [string]$cbVer.SelectedItem
+  if ($v -and $v -notmatch 'fabric') {
+    $status.ForeColor = $cErro
+    $status.Text = "Atenção: '$v' não parece ser Fabric (o Controlify só funciona em versões Fabric)."
+  }
+})
 
 [void](New-Lbl $cardCfg 'Modo de tela' 18 86 280 20 $fBold $cTexto)
 $cbDiv = New-Combo $cardCfg 18 110 286
@@ -369,21 +382,39 @@ function Test-AtualizacaoRelease([switch]$Manual) {
   }
 }
 
+function Set-PastaMinecraftAtiva([string]$novaPasta) {
+  if (-not $novaPasta -or -not (Test-Path $novaPasta)) { return }
+  Set-Variable -Scope Script -Name mc -Value $novaPasta
+  $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $Script:mc
+  Save-KitConfig $cfg
+  $status.ForeColor = $cMuted; $status.Text = 'Verificando mods na pasta selecionada...'; $form.Refresh()
+  try { [void](Install-ModsKit $Script:mc) } catch { }
+  Update-ListaVersoes
+  Update-ListaControles
+  $status.ForeColor = $cMuted
+  $status.Text = "Pasta ativa: $Script:mc ($($cbVer.Items.Count) versão(ões))"
+}
+
 $btPastaMc.Add_Click({
-  $dlg = New-Object Windows.Forms.FolderBrowserDialog
-  $dlg.Description = 'Selecione a pasta do Minecraft (que contém versions, libraries e mods)'
-  if (Test-Path $mc) { $dlg.SelectedPath = $mc }
-  if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
-    Set-Variable -Scope Script -Name mc -Value $dlg.SelectedPath
-    $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $Script:mc
-    Save-KitConfig $cfg
-    $status.ForeColor = $cMuted; $status.Text = 'Verificando mods na pasta selecionada...'; $form.Refresh()
-    try { [void](Install-ModsKit $Script:mc) } catch { }
-    Update-ListaVersoes
-    Update-ListaControles
-    $status.ForeColor = $cMuted
-    $status.Text = "Pasta do Minecraft: $Script:mc ($($cbVer.Items.Count) versão(ões))"
+  $menuPastas = New-Object Windows.Forms.ContextMenuStrip
+  $detectadas = @(Get-PastasMinecraftDetectadas $Script:mc)
+  foreach ($d in $detectadas) {
+    $marc = $(if ($d.Caminho.TrimEnd('\') -ieq $Script:mc.TrimEnd('\')) { '✓ ' } else { '   ' })
+    $mi = $menuPastas.Items.Add("$marc$($d.Rotulo)  ($($d.Caminho))")
+    $camCap = $d.Caminho
+    $mi.Add_Click({ Set-PastaMinecraftAtiva $camCap }.GetNewClosure())
   }
+  if ($detectadas.Count -gt 0) { [void]$menuPastas.Items.Add((New-Object Windows.Forms.ToolStripSeparator)) }
+  $miOutra = $menuPastas.Items.Add('Escolher outra pasta...')
+  $miOutra.Add_Click({
+    $dlg = New-Object Windows.Forms.FolderBrowserDialog
+    $dlg.Description = 'Selecione a pasta do Minecraft (que contém versions, libraries e mods)'
+    if (Test-Path $Script:mc) { $dlg.SelectedPath = $Script:mc }
+    if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
+      Set-PastaMinecraftAtiva $dlg.SelectedPath
+    }
+  })
+  $menuPastas.Show($btPastaMc, (New-Object Drawing.Point(0, -$menuPastas.PreferredSize.Height)))
 })
 $btUpdateTopo.Add_Click({ Invoke-AplicarRelease $Script:releaseNova })
 $btCheckUpd.Add_Click({ Test-AtualizacaoRelease -Manual })

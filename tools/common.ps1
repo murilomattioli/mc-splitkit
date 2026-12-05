@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.7'
+$Script:KitVersao = '0.1.8'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 $Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
@@ -24,6 +24,40 @@ function Get-PastaMinecraft {
     }
   }
   return (Join-Path $env:APPDATA '.minecraft')
+}
+
+function Get-PastasMinecraftDetectadas([string]$atual = '') {
+  $mapa = [ordered]@{}
+  $add = {
+    param([string]$rotulo, [string]$caminho)
+    if (-not $caminho -or -not (Test-Path $caminho)) { return }
+    $norm = $caminho.TrimEnd('\')
+    if ($mapa.Contains($norm)) {
+      if ($mapa[$norm] -notlike "*$rotulo*") { $mapa[$norm] = "$($mapa[$norm]) / $rotulo" }
+    } else {
+      $mapa[$norm] = $rotulo
+    }
+  }
+
+  # 1. TLauncher
+  $tl = Join-Path $env:APPDATA '.tlauncher\tlauncher-2.0.properties'
+  if (Test-Path $tl) {
+    $linha = Get-Content $tl -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -match '^minecraft\.gamedir=' } | Select-Object -First 1
+    if ($linha) {
+      $p = ($linha -replace '^minecraft\.gamedir=', '') -replace '\\:', ':' -replace '\\\\', '\'
+      & $add 'TLauncher' $p
+    }
+  }
+  # 2. Launcher oficial (.minecraft padrão)
+  & $add 'Launcher Oficial' (Join-Path $env:APPDATA '.minecraft')
+  # 3. Pasta atual salva (caso seja customizada)
+  if ($atual) { & $add 'Pasta personalizada' $atual }
+
+  $res = @()
+  foreach ($k in $mapa.Keys) {
+    $res += [pscustomobject]@{ Rotulo = $mapa[$k]; Caminho = $k }
+  }
+  return $res
 }
 
 function Get-PastaControlify([string]$mc) { Join-Path $mc 'config\controlify' }
