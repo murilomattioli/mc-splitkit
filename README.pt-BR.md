@@ -35,12 +35,12 @@ git clone https://github.com/murilomattioli/mc-splitkit.git
 cd mc-splitkit
 ```
 
-2. Execute `Instalar.cmd` para baixar e instalar [Fabric API](https://modrinth.com/mod/fabric-api), [YetAnotherConfigLib](https://modrinth.com/mod/yacl) e [Controlify](https://modrinth.com/mod/controlify) na pasta `.minecraft\mods` e desativar a pausa fora de foco.
+2. Execute `Instalar.cmd` para baixar e instalar [Fabric API](https://modrinth.com/mod/fabric-api), [YetAnotherConfigLib](https://modrinth.com/mod/yacl) e [Controlify](https://modrinth.com/mod/controlify) na pasta `.minecraft\mods`, desativar a pausa fora de foco e criar o atalho **MC Splitscreen** na Área de Trabalho e no Menu Iniciar.
 3. Abra o Minecraft uma vez com os controles conectados para o Controlify detectá-los.
 
 ## Como usar
 
-1. Execute `Jogar Splitscreen.cmd` (ou `Abrir painel.cmd`) para abrir o HUD.
+1. Abra o atalho **MC Splitscreen** na Área de Trabalho ou no Menu Iniciar (ou execute `Jogar Splitscreen.cmd`) para abrir o HUD.
 2. Em **1. Jogadores**, escolha o perfil offline e o controle (ou teclado e mouse) de cada jogador.
 3. Em **2. Galeria de Perfis**, adicione ou remova perfis offline e abra a pasta `saves` de cada um.
 4. Em **3. Jogo e Tela**, escolha a versão do Minecraft, o modo de tela (**Vertical**, **Horizontal** ou **Um jogo por monitor**), os monitores, tela cheia sem bordas e a trava do mouse.
