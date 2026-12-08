@@ -175,6 +175,7 @@ function Read-KitConfig {
     travarMouse = $true
     monitorJ1 = 0
     monitorJ2 = 1
+    fps = 'monitor'
     versao = 'Fabric 26.3'
   }
   if (Test-Path $Script:KitConfig) {
@@ -200,6 +201,7 @@ function Read-KitConfig {
       if (-not $c.PSObject.Properties['travarMouse']) { $c | Add-Member -Force -NotePropertyName travarMouse -NotePropertyValue $true }
       if (-not $c.PSObject.Properties['monitorJ1']) { $c | Add-Member -Force -NotePropertyName monitorJ1 -NotePropertyValue 0 }
       if (-not $c.PSObject.Properties['monitorJ2']) { $c | Add-Member -Force -NotePropertyName monitorJ2 -NotePropertyValue 1 }
+      if (-not $c.PSObject.Properties['fps'] -or -not $c.fps) { $c | Add-Member -Force -NotePropertyName fps -NotePropertyValue 'monitor' }
       if (-not $c.PSObject.Properties['versao'] -or -not $c.versao) { $c | Add-Member -Force -NotePropertyName versao -NotePropertyValue 'Fabric 26.3' }
       return $c
     } catch { }
@@ -385,6 +387,73 @@ function Set-OpcaoMinecraft([string]$mc, [string]$chave, [string]$valor) {
   [IO.File]::WriteAllLines($p, [string[]]$linhas, [Text.UTF8Encoding]::new($false))
 }
 
+# Em tela cheia exclusiva o Minecraft (26.x) limita a 10 FPS a janela que perde o foco,
+# então quem joga fora de foco no splitscreen travava. O kit já cuida da tela cheia sem bordas.
+function Set-OpcoesJanelaSplitscreen([string]$mc) {
+  Set-OpcaoMinecraft $mc 'fullscreen' 'false'
+  Set-OpcaoMinecraft $mc 'exclusiveFullscreen' 'false'
+}
+
+# Taxa de atualização (Hz) atual de um monitor, pelo DeviceName (ex.: \\.\DISPLAY1). 0 se não conseguir ler.
+function Get-HzMonitor([string]$deviceName) {
+  if (-not ('KitTela' -as [type])) {
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class KitTela {
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct DM {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+    public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields;
+    public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+    public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool EnumDisplaySettingsW(string dev, int mode, ref DM dm);
+  public static int Hz(string dev) {
+    DM dm = new DM(); dm.dmSize = (short)Marshal.SizeOf(typeof(DM));
+    return EnumDisplaySettingsW(dev, -1, ref dm) ? dm.dmDisplayFrequency : 0;
+  }
+}
+'@
+  }
+  try { return [KitTela]::Hz($deviceName) } catch { return 0 }
+}
+
+# Modos de limite de FPS do painel. Fator = múltiplo do Hz do monitor; 0 = ilimitado.
+$Script:ModosFps = @(
+  [pscustomobject]@{ Id = 'monitor';   Fator = 1.0; Rotulo = 'Automático (taxa do monitor)' },
+  [pscustomobject]@{ Id = '1.5x';      Fator = 1.5; Rotulo = '1,5x a taxa do monitor' },
+  [pscustomobject]@{ Id = '2x';        Fator = 2.0; Rotulo = '2x a taxa do monitor' },
+  [pscustomobject]@{ Id = 'ilimitado'; Fator = 0;   Rotulo = 'Ilimitado' }
+)
+$Script:FpsIlimitado = 260   # no Minecraft, 260 no FPS máximo = ilimitado
+
+# FPS máximo para um monitor de $hz Hz no modo $modo. Retorna 0 se não der para calcular (mantém o atual).
+function Get-FpsMaximo([int]$hz, [string]$modo) {
+  $m = $Script:ModosFps | Where-Object { $_.Id -eq $modo } | Select-Object -First 1
+  if (-not $m) { $m = $Script:ModosFps[0] }
+  if ($m.Fator -eq 0) { return $Script:FpsIlimitado }
+  if ($hz -lt 30) { return 0 }
+  return [int][Math]::Min([Math]::Round($hz * $m.Fator), $Script:FpsIlimitado)
+}
+
+# Índice do monitor onde fica a janela do jogador $i (0 ou 1).
+function Get-IndiceMonitorJogador($cfg, [int]$i, [int]$total) {
+  $idx = $(if ($cfg.divisao -eq 'monitores' -and $total -ge 2 -and $i -eq 1) { [int]$cfg.monitorJ2 } else { [int]$cfg.monitorJ1 })
+  return [Math]::Min([Math]::Max($idx, 0), $total - 1)
+}
+
+# FPS máximo de cada jogador a partir do Hz do monitor dele (acima disso costuma ser GPU desperdiçada,
+# que faz falta para a outra janela). Monitor desconhecido mantém o valor atual.
+function Set-FpsPeloMonitor([string]$dir, $cfg, [int]$i) {
+  $mons = @(Get-MonitoresDisponiveis)
+  if ($mons.Count -eq 0) { return }
+  $hz = Get-HzMonitor $mons[(Get-IndiceMonitorJogador $cfg $i $mons.Count)].DeviceName
+  $fps = Get-FpsMaximo $hz ([string]$cfg.fps)
+  if ($fps -gt 0) { Set-OpcaoMinecraft $dir 'maxFps' ([string]$fps) }
+}
+
 function Get-OfflineUuid([string]$nome) {
   $bytes = [Text.Encoding]::UTF8.GetBytes("OfflinePlayer:$nome")
   $hash = [Security.Cryptography.MD5]::Create().ComputeHash($bytes)
@@ -466,6 +535,7 @@ function Get-PastaPerfil([string]$mc, $cfg, [string]$nome) {
   }
   Set-OpcaoMinecraft $dir 'pauseOnLostFocus' 'false'
   Set-OpcaoMinecraft $dir 'inactivityFpsLimit' '"minimized"'
+  Set-OpcoesJanelaSplitscreen $dir
   # Garante entrada fora de foco na config que este perfil vai ler (pode ter acabado de virar link).
   $ctlJson = Join-Path $dir 'config\controlify\controlify.json'
   $sh = Read-JsonArquivo $ctlJson
@@ -622,6 +692,7 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
     $nome = $(if ($j.nome) { [string]$j.nome } else { "Jogador$($i+1)" })
     $uuid = Get-OfflineUuid $nome
     $gameDir = Get-PastaPerfil $mc $cfg $nome
+    try { Set-FpsPeloMonitor $gameDir $cfg $i } catch { }
     $args = @(
       "-Dcontrolify.debug.profile=$i",
       "@$jvmFile",

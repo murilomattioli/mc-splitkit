@@ -16,6 +16,7 @@ try {
   [void](Install-ModsKit $mc)
   Set-OpcaoMinecraft $mc 'pauseOnLostFocus' 'false'
   Set-OpcaoMinecraft $mc 'inactivityFpsLimit' '"minimized"'
+  Set-OpcoesJanelaSplitscreen $mc
   [void](Set-ControlesNoControlify $mc $cfg)
   $pids = @(Start-MinecraftSplitscreen $mc $cfg)
 } catch {
