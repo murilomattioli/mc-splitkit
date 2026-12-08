@@ -739,6 +739,18 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   return $pids
 }
 
+# Tema visual do painel no estilo Minecraft (fonte Monocraft, botões de pedra, caixas,
+# lista com a cabeça da skin). O código fica em tema-minecraft.cs, ao lado deste arquivo.
+function Initialize-KitTema {
+  if (-not ('KitTema' -as [type])) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $cs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tema-minecraft.cs'))
+    Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $cs
+  }
+  [KitTema]::CarregarFonte((Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\fonts\Monocraft.ttf'))
+  [KitSkin]::Pasta = Join-Path $env:LOCALAPPDATA 'MC-SplitKit\skins'
+}
+
 function Initialize-KitWin32 {
   if (-not ('KitWin32' -as [type])) {
     Add-Type @'

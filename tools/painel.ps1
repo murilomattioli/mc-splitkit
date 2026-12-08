@@ -12,6 +12,22 @@ public static class KitHotkey {
 }
 public class KitForm : Form {
   public event Action HotkeyPressed;
+  [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  // Moldura imersiva: barra de título escura com a mesma cor do fundo do painel (Windows 10/11).
+  public System.Drawing.Color CorMoldura = System.Drawing.Color.FromArgb(62, 66, 77);
+  static int Cor(System.Drawing.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
+  void AplicarMoldura() {
+    if (!IsHandleCreated) return;
+    int um = 1;
+    if (DwmSetWindowAttribute(Handle, 20, ref um, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref um, 4);
+    int titulo = Cor(BackColor), texto = Cor(ForeColor), borda = Cor(CorMoldura);
+    DwmSetWindowAttribute(Handle, 35, ref titulo, 4);
+    DwmSetWindowAttribute(Handle, 36, ref texto, 4);
+    DwmSetWindowAttribute(Handle, 34, ref borda, 4);
+  }
+  protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); AplicarMoldura(); }
+  protected override void OnBackColorChanged(EventArgs e) { base.OnBackColorChanged(e); AplicarMoldura(); }
   protected override void WndProc(ref Message m) {
     if (m.Msg == 0x0312 && HotkeyPressed != null) HotkeyPressed();
     base.WndProc(ref m);
@@ -19,6 +35,8 @@ public class KitForm : Form {
 }
 '@
 }
+# Na captura, coordenadas reais de tela para o CopyFromScreen bater com a janela.
+if ($Captura) { [void][KitForm]::SetProcessDPIAware() }
 
 $cfg = Read-KitConfig
 $mc  = if ($cfg.pastaMinecraft) { $cfg.pastaMinecraft } else { Get-PastaMinecraft }
@@ -41,80 +59,82 @@ function Set-JanelasLadoALado([switch]$Forcar) {
   return "Janelas organizadas ($modo)."
 }
 
-# ---------- tema & helpers ----------
-$fBase   = New-Object Drawing.Font('Segoe UI', 9.5)
-$fBold   = New-Object Drawing.Font('Segoe UI Semibold', 10)
-$fTitulo = New-Object Drawing.Font('Segoe UI Semibold', 13)
-$fSub    = New-Object Drawing.Font('Segoe UI', 8.5)
+# ---------- tema & helpers (estilo Minecraft) ----------
+Initialize-KitTema
+# Monocraft tem "pixels" de 1/9 do tamanho: 18 px fica nítido; 14 e 13 px ficam bons com suavização.
+$fTitulo = [KitTema]::Fonte(18)
+$fBold   = [KitTema]::Fonte(16)
+$fBase   = [KitTema]::Fonte(14)
+$fSub    = [KitTema]::Fonte(13)
 
-$cFundo  = [Drawing.Color]::FromArgb(24, 25, 29)
-$cCard   = [Drawing.Color]::FromArgb(34, 36, 42)
-$cCampo  = [Drawing.Color]::FromArgb(46, 49, 57)
-$cBorda  = [Drawing.Color]::FromArgb(58, 62, 72)
-$cTexto  = [Drawing.Color]::FromArgb(238, 240, 244)
-$cMuted  = [Drawing.Color]::FromArgb(154, 160, 172)
-$cVerde  = [Drawing.Color]::FromArgb(72, 160, 88)
-$cErro   = [Drawing.Color]::FromArgb(240, 118, 108)
+# Cores das mensagens do jogo: branco, cinza (§7), verde (§a) e vermelho (§c).
+$cFundo  = [KitTema]::Fundo
+$cCard   = [KitTema]::Card
+$cTexto  = [Drawing.Color]::White
+$cMuted  = [Drawing.Color]::FromArgb(170, 170, 170)
+$cVerde  = [Drawing.Color]::FromArgb(85, 255, 85)
+$cErro   = [Drawing.Color]::FromArgb(255, 85, 85)
 $ALT = 36
 
 $form = New-Object KitForm
-$form.Text = 'MC SplitKit'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.TopMost = $true
-$form.ShowInTaskbar = $false; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(660, 464)
+$form.Text = 'MC SplitKit'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false; $form.TopMost = $true
+$form.ShowInTaskbar = $false; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(760, 572)
 $form.BackColor = $cFundo; $form.ForeColor = $cTexto; $form.Font = $fBase
 $Script:iconeApp = $null
 $icoArq = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\mc-splitkit.ico'
 if (Test-Path $icoArq) { try { $Script:iconeApp = New-Object Drawing.Icon($icoArq); $form.Icon = $Script:iconeApp } catch { } }
 
 function New-Lbl($pai, $txt, $x, $y, $w, $h, $fonte, $cor) {
-  $l = New-Object Windows.Forms.Label
+  $l = New-Object KitRotulo
   $l.Text = $txt; $l.Location = New-Object Drawing.Point($x, $y); $l.Size = New-Object Drawing.Size($w, $h)
   $l.Font = $fonte; $l.ForeColor = $cor; $l.TextAlign = 'MiddleLeft'
   $pai.Controls.Add($l); return $l
 }
 
 function New-Btn($pai, $txt, $x, $y, $w, $h, $principal) {
-  $b = New-Object Windows.Forms.Button
-  $b.Text = $txt; $b.FlatStyle = 'Flat'; $b.Location = New-Object Drawing.Point($x, $y); $b.Size = New-Object Drawing.Size($w, $h)
-  $b.BackColor = $(if ($principal) { $cVerde } else { $cCampo })
-  $b.ForeColor = $(if ($principal) { [Drawing.Color]::White } else { $cTexto })
-  $b.Font = $(if ($principal) { $fBold } else { $fBase })
-  $b.FlatAppearance.BorderSize = 0; $pai.Controls.Add($b); return $b
+  $b = New-Object KitBotao
+  $b.Text = $txt; $b.Location = New-Object Drawing.Point($x, $y); $b.Size = New-Object Drawing.Size($w, $h)
+  $b.Verde = [bool]$principal; $b.Font = $fBase
+  $pai.Controls.Add($b); return $b
 }
 
 function New-Combo($pai, $x, $y, $w) {
-  $cb = New-Object Windows.Forms.ComboBox
-  $cb.DropDownStyle = 'DropDownList'; $cb.FlatStyle = 'Flat'; $cb.BackColor = $cCampo; $cb.ForeColor = $cTexto
-  $cb.DrawMode = 'OwnerDrawFixed'; $cb.ItemHeight = $ALT - 6
-  $cb.Add_DrawItem({
-    param($s, $e)
-    if ($e.Index -lt 0) { return }
-    $sel = ($e.State -band [Windows.Forms.DrawItemState]::Selected) -and -not ($e.State -band [Windows.Forms.DrawItemState]::ComboBoxEdit)
-    $bg = $(if ($sel) { $cVerde } else { $cCampo })
-    $e.Graphics.FillRectangle((New-Object Drawing.SolidBrush($bg)), $e.Bounds)
-    $r = New-Object Drawing.Rectangle(($e.Bounds.X + 8), $e.Bounds.Y, ($e.Bounds.Width - 10), $e.Bounds.Height)
-    [Windows.Forms.TextRenderer]::DrawText($e.Graphics, [string]$s.Items[$e.Index], $fBase, $r, $cTexto, [Windows.Forms.TextFormatFlags]'VerticalCenter, Left, EndEllipsis')
-  })
+  $cb = New-Object KitCombo
+  $cb.Font = $fBase; $cb.ItemHeight = $ALT - 6
   $cb.Location = New-Object Drawing.Point($x, $y); $cb.Width = $w
   $pai.Controls.Add($cb); return $cb
 }
 
+function New-Check($pai, $txt, $x, $y, $w, $marcado) {
+  $c = New-Object KitCheck
+  $c.Text = $txt; $c.Font = $fBase; $c.Location = New-Object Drawing.Point($x, $y); $c.Size = New-Object Drawing.Size($w, 28)
+  $c.Checked = [bool]$marcado; $pai.Controls.Add($c); return $c
+}
+
+function New-Card($pai, $x, $y, $w, $h) {
+  $p = New-Object KitPainel
+  $p.Location = New-Object Drawing.Point($x, $y); $p.Size = New-Object Drawing.Size($w, $h); $p.BackColor = $cCard
+  $pai.Controls.Add($p); return $p
+}
+
 # ---------- cabeçalho + abas ----------
-[void](New-Lbl $form "MC SplitKit v$Script:KitVersao" 22 14 260 26 $fTitulo $cTexto)
-[void](New-Lbl $form 'F8 abre ou oculta o HUD por cima do jogo' 22 40 340 18 $fSub $cMuted)
-$btUpdateTopo = New-Btn $form 'Atualizar' 448 16 190 34 $true
+[void](New-Lbl $form "MC SplitKit v$Script:KitVersao" 22 12 400 30 $fTitulo $cTexto)
+[void](New-Lbl $form 'F8 abre ou oculta o HUD por cima do jogo' 22 42 460 20 $fSub $cMuted)
+$btUpdateTopo = New-Btn $form 'Atualizar' 548 16 190 36 $true
 $btUpdateTopo.Visible = $false
 
 $tabBtns = @()
-$tabNomes = @('1. Jogadores', '2. Galeria de Perfis', '3. Jogo e Tela')
+$tabNomes = @('Jogadores', 'Perfis', 'Jogo e Tela')
 for ($t = 0; $t -lt 3; $t++) {
-  $tb = New-Btn $form $tabNomes[$t] (22 + $t * 206) 68 198 34 $false
+  $tb = New-Btn $form $tabNomes[$t] (22 + $t * 242) 74 230 38 $false
+  $tb.Font = $fBold
   $tabBtns += $tb
 }
 
 $pags = @()
 for ($t = 0; $t -lt 3; $t++) {
   $pg = New-Object Windows.Forms.Panel
-  $pg.Location = '22,112'; $pg.Size = '616,274'; $pg.BackColor = $cFundo; $pg.Visible = ($t -eq 0)
+  $pg.Location = '22,124'; $pg.Size = '716,352'; $pg.BackColor = $cFundo; $pg.Visible = ($t -eq 0)
   $form.Controls.Add($pg)
   $pags += $pg
 }
@@ -122,69 +142,65 @@ for ($t = 0; $t -lt 3; $t++) {
 function Set-Aba([int]$idx) {
   for ($t = 0; $t -lt 3; $t++) {
     $pags[$t].Visible = ($t -eq $idx)
-    $tabBtns[$t].BackColor = $(if ($t -eq $idx) { $cVerde } else { $cCard })
-    $tabBtns[$t].ForeColor = $(if ($t -eq $idx) { [Drawing.Color]::White } else { $cMuted })
-    $tabBtns[$t].Font      = $(if ($t -eq $idx) { $fBold } else { $fBase })
+    $tabBtns[$t].Selecionado = ($t -eq $idx)
+    $tabBtns[$t].Invalidate()
   }
 }
 for ($t = 0; $t -lt 3; $t++) { $iCap = $t; $tabBtns[$t].Add_Click({ Set-Aba $iCap }.GetNewClosure()) }
 
-# ---------- ABA 1: JOGADORES (2 cards lado a lado) ----------
+# ---------- ABA 1: JOGADORES (2 cards lado a lado, com a skin de cada perfil) ----------
 $linhas = @()
 for ($i = 0; $i -lt 2; $i++) {
-  $card = New-Object Windows.Forms.Panel
-  $card.Location = New-Object Drawing.Point(($i * 314), 0); $card.Size = New-Object Drawing.Size(302, 270)
-  $card.BackColor = $cCard; $pags[0].Controls.Add($card)
+  $card = New-Card $pags[0] ($i * 366) 0 350 352
 
   $lado = $(if ($i -eq 0) { 'Jogador 1 (Principal)' } else { 'Jogador 2' })
-  [void](New-Lbl $card $lado 16 12 270 22 $fBold $cTexto)
-  [void](New-Lbl $card 'Perfil offline' 16 42 270 18 $fSub $cMuted)
-  $cbPerf = New-Combo $card 16 62 270
+  [void](New-Lbl $card $lado 16 12 318 28 $fBold $cTexto)
 
-  $tec = New-Object Windows.Forms.CheckBox
-  $tec.Text = 'Usar teclado e mouse'; $tec.Size = New-Object Drawing.Size(270, 26)
-  $tec.Location = '16,108'; $tec.Checked = [bool]$cfg.jogadores[$i].teclado; $card.Controls.Add($tec)
+  $skin = New-Object KitSkinView
+  $skin.Location = '16,48'; $skin.Size = '104,184'; $skin.Font = $fSub; $card.Controls.Add($skin)
 
-  [void](New-Lbl $card 'Controle dedicado' 16 140 270 18 $fSub $cMuted)
-  $cbCtrl = New-Combo $card 16 160 270
+  [void](New-Lbl $card 'Perfil offline' 134 48 200 20 $fSub $cMuted)
+  $cbPerf = New-Combo $card 134 70 200
+  [void](New-Lbl $card 'Controle' 134 122 200 20 $fSub $cMuted)
+  $cbCtrl = New-Combo $card 134 144 200
 
-  $btSavesJ = New-Btn $card 'Abrir pasta de saves' 16 202 170 30 $false
+  $tec = New-Check $card 'Usar teclado e mouse' 16 248 318 $cfg.jogadores[$i].teclado
+
+  $btSavesJ = New-Btn $card 'Abrir pasta de saves' 16 292 318 38 $false
   $idxCap = $i
   $btSavesJ.Add_Click({
     $dir = Get-PastaPerfil $mc $cfg ([string]$linhas[$idxCap].Perfil.SelectedItem)
     Start-Process explorer.exe (Join-Path $dir 'saves')
   }.GetNewClosure())
+  $cbPerf.Add_SelectedIndexChanged({ $skin.Nome = [string]$cbPerf.SelectedItem }.GetNewClosure())
 
-  $linhas += [pscustomobject]@{ Perfil = $cbPerf; Teclado = $tec; Controle = $cbCtrl }
+  $linhas += [pscustomobject]@{ Perfil = $cbPerf; Teclado = $tec; Controle = $cbCtrl; Skin = $skin }
 }
 $linhas[0].Teclado.Add_CheckedChanged({ if ($linhas[0].Teclado.Checked) { $linhas[1].Teclado.Checked = $false } })
 $linhas[1].Teclado.Add_CheckedChanged({ if ($linhas[1].Teclado.Checked) { $linhas[0].Teclado.Checked = $false } })
 
 # ---------- ABA 2: GALERIA DE PERFIS ----------
-$cardGal = New-Object Windows.Forms.Panel
-$cardGal.Location = '0,0'; $cardGal.Size = '616,270'; $cardGal.BackColor = $cCard; $pags[1].Controls.Add($cardGal)
+$cardGal = New-Card $pags[1] 0 0 716 352
 
-[void](New-Lbl $cardGal 'Perfis salvos (cada perfil mantém seus próprios mundos e inventário)' 16 12 584 20 $fSub $cMuted)
-$lbPerfis = New-Object Windows.Forms.ListBox
-$lbPerfis.Location = '16,38'; $lbPerfis.Size = '360,152'; $lbPerfis.BorderStyle = 'FixedSingle'
-$lbPerfis.BackColor = $cCampo; $lbPerfis.ForeColor = $cTexto; $lbPerfis.ItemHeight = 24
+[void](New-Lbl $cardGal 'Cada perfil mantém seus próprios mundos e inventário' 16 12 684 22 $fSub $cMuted)
+$lbPerfis = New-Object KitLista
+$lbPerfis.Location = '16,42'; $lbPerfis.Size = '420,246'; $lbPerfis.Font = $fBase
 $cardGal.Controls.Add($lbPerfis)
 
-[void](New-Lbl $cardGal 'Novo perfil offline' 392 38 208 18 $fSub $cMuted)
-$txtNovo = New-Object Windows.Forms.TextBox
-$txtNovo.Location = '392,60'; $txtNovo.Size = '208,28'; $txtNovo.BackColor = $cCampo; $txtNovo.ForeColor = $cTexto; $txtNovo.BorderStyle = 'FixedSingle'
+[void](New-Lbl $cardGal 'Novo perfil offline' 452 42 248 22 $fSub $cMuted)
+$txtNovo = New-Object KitCampo
+$txtNovo.Location = '452,66'; $txtNovo.Size = '248,38'; $txtNovo.Font = $fBase
 $cardGal.Controls.Add($txtNovo)
 
-$btAddPerf = New-Btn $cardGal '+ Adicionar perfil' 392 96 208 34 $true
-$btAbrirGal = New-Btn $cardGal 'Abrir saves do perfil' 392 138 208 34 $false
-$btRemPerf = New-Btn $cardGal 'Remover selecionado' 16 198 180 34 $false
+$btAddPerf = New-Btn $cardGal '+ Adicionar perfil' 452 114 248 38 $true
+$btAbrirGal = New-Btn $cardGal 'Abrir saves do perfil' 452 160 248 38 $false
+$btRemPerf = New-Btn $cardGal 'Remover selecionado' 16 298 248 38 $false
 
 # ---------- ABA 3: JOGO E TELA ----------
-$cardCfg = New-Object Windows.Forms.Panel
-$cardCfg.Location = '0,0'; $cardCfg.Size = '616,270'; $cardCfg.BackColor = $cCard; $pags[2].Controls.Add($cardCfg)
+$cardCfg = New-Card $pags[2] 0 0 716 352
 
-[void](New-Lbl $cardCfg 'Versão do Minecraft' 18 14 280 20 $fBold $cTexto)
-$cbVer = New-Combo $cardCfg 18 38 286
+[void](New-Lbl $cardCfg 'Versão do Minecraft' 18 12 336 22 $fBold $cTexto)
+$cbVer = New-Combo $cardCfg 18 38 336
 function Update-ListaVersoes {
   $cbVer.Items.Clear()
   $versoes = @(Get-VersoesInstaladas $mc)
@@ -207,44 +223,65 @@ $cbVer.Add_SelectedIndexChanged({
   }
 })
 
-[void](New-Lbl $cardCfg 'Modo de tela' 18 86 280 20 $fBold $cTexto)
-$cbDiv = New-Combo $cardCfg 18 110 286
+[void](New-Lbl $cardCfg 'Modo de tela' 18 84 336 22 $fBold $cTexto)
+$cbDiv = New-Combo $cardCfg 18 110 336
 [void]$cbDiv.Items.Add('Vertical (lado a lado)')
 [void]$cbDiv.Items.Add('Horizontal (em cima / embaixo)')
 [void]$cbDiv.Items.Add('Um jogo por monitor')
 $cbDiv.SelectedIndex = switch ($cfg.divisao) { 'horizontal' { 1 } 'monitores' { 2 } default { 0 } }
 
-$lblMon1 = New-Lbl $cardCfg 'Monitor do Jogador 1' 322 14 276 20 $fBold $cTexto
-$cbMon1 = New-Combo $cardCfg 322 38 276
-$lblMon2 = New-Lbl $cardCfg 'Monitor do Jogador 2' 322 86 276 20 $fBold $cTexto
-$cbMon2 = New-Combo $cardCfg 322 110 276
+$lblMon1 = New-Lbl $cardCfg 'Monitor do Jogador 1' 362 12 336 22 $fBold $cTexto
+$cbMon1 = New-Combo $cardCfg 362 38 336
+$lblMon2 = New-Lbl $cardCfg 'Monitor do Jogador 2' 362 84 336 22 $fBold $cTexto
+$cbMon2 = New-Combo $cardCfg 362 110 336
 
-$chkTelaCheia = New-Object Windows.Forms.CheckBox
-$chkTelaCheia.Text = 'Tela cheia sem bordas (cobre a barra de tarefas)'; $chkTelaCheia.Size = New-Object Drawing.Size(580, 26)
-$chkTelaCheia.Location = '18,156'; $chkTelaCheia.Checked = [bool]$cfg.telaCheia; $cardCfg.Controls.Add($chkTelaCheia)
+[void](New-Lbl $cardCfg 'Limite de FPS' 18 156 336 22 $fBold $cTexto)
+$cbFps = New-Combo $cardCfg 18 182 336
+foreach ($k in $Script:ModosFps) { [void]$cbFps.Items.Add($k.Rotulo) }
+$cbFps.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($Script:ModosFps | ForEach-Object { $_.Id }), [string]$cfg.fps))
+$lblFps = New-Lbl $cardCfg '' 362 182 336 36 $fSub $cMuted
 
-$chkTravarMouse = New-Object Windows.Forms.CheckBox
-$chkTravarMouse.Text = 'Travar mouse na janela do jogador de teclado (F8 ou Alt+Tab libera)'; $chkTravarMouse.Size = New-Object Drawing.Size(580, 26)
-$chkTravarMouse.Location = '18,184'; $chkTravarMouse.Checked = [bool]$cfg.travarMouse; $cardCfg.Controls.Add($chkTravarMouse)
+$chkTelaCheia = New-Check $cardCfg 'Tela cheia sem bordas (cobre a barra de tarefas)' 18 230 680 $cfg.telaCheia
+$chkTravarMouse = New-Check $cardCfg 'Travar mouse no jogador de teclado (F8 ou Alt+Tab libera)' 18 262 680 $cfg.travarMouse
 
-$btAtualizar = New-Btn $cardCfg 'Atualizar controles' 18 222 170 32 $false
-$btJanelas   = New-Btn $cardCfg 'Reorganizar janelas' 198 222 180 32 $false
-$btCheckUpd  = New-Btn $cardCfg 'Verificar atualização' 388 222 210 32 $false
+$btAtualizar = New-Btn $cardCfg 'Atualizar controles' 18 300 216 38 $false
+$btJanelas   = New-Btn $cardCfg 'Reorganizar janelas' 250 300 216 38 $false
+$btCheckUpd  = New-Btn $cardCfg 'Buscar atualização' 482 300 216 38 $false
 
 # ---------- RODAPÉ FIXO ----------
-$status = New-Lbl $form '' 22 394 616 20 $fSub $cMuted
-$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 420 154 36 $false
-$btShaders = New-Btn $form 'Shaders' 184 420 142 36 $false
-$btSalvar  = New-Btn $form 'Salvar' 334 420 120 36 $false
-$btIniciar = New-Btn $form 'Iniciar 2 jogadores' 462 420 176 36 $true
+$status = New-Lbl $form '' 22 486 716 24 $fSub $cMuted
+$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 518 196 40 $false
+$btShaders = New-Btn $form 'Shaders' 226 518 130 40 $false
+$btSalvar  = New-Btn $form 'Salvar' 364 518 120 40 $false
+$btIniciar = New-Btn $form 'Iniciar 2 jogadores' 492 518 246 40 $true
+$btIniciar.Font = $fBold
 
 # ---------- dados & eventos ----------
+# Cabeça da skin (do TLauncher, pelo apelido) ao lado de cada perfil; baixa em segundo plano.
+$Script:versaoSkins = -1
+function Update-CabecasPerfis {
+  $Script:versaoSkins = [KitSkin]::Versao
+  $perfis = @($cfg.perfis)
+  $icones = New-Object 'Drawing.Image[]' $perfis.Count
+  for ($k = 0; $k -lt $perfis.Count; $k++) { $icones[$k] = [KitSkin]::Cabeca([string]$perfis[$k].nome, 3) }
+  $lbPerfis.Icones = $icones
+  $lbPerfis.Invalidate()
+  foreach ($l in $linhas) { $l.Skin.Conferir() }
+}
+$timerSkins = New-Object Windows.Forms.Timer; $timerSkins.Interval = 400
+$timerSkins.Add_Tick({ if ([KitSkin]::Versao -ne $Script:versaoSkins) { Update-CabecasPerfis } })
+$timerSkins.Start()
+
+function Set-TemaMenu($m) { $m.Renderer = New-Object KitMenuRender; $m.Font = $fBase; $m.ShowImageMargin = $false }
+
 function Update-GaleriaPerfis {
   $lbPerfis.Items.Clear()
   foreach ($p in $cfg.perfis) {
-    $tag = $(if ($p.usaSavesPadrao) { "$($p.nome)  (saves principais)" } else { "$($p.nome)  (saves próprios)" })
+    $tag = $(if ($p.usaSavesPadrao) { "$($p.nome) (principal)" } else { "$($p.nome)" })
     [void]$lbPerfis.Items.Add($tag)
+    [KitSkin]::Atualizar([string]$p.nome)
   }
+  Update-CabecasPerfis
   if ($lbPerfis.Items.Count -gt 0) { $lbPerfis.SelectedIndex = 0 }
 
   for ($i = 0; $i -lt 2; $i++) {
@@ -292,8 +329,27 @@ function Update-EstadoMonitores {
   $lblMon1.Text = $(if ($porMonitor) { 'Monitor do Jogador 1' } else { 'Monitor da tela dividida' })
   $cbMon2.Enabled = $porMonitor
   $lblMon2.ForeColor = $(if ($porMonitor) { $cTexto } else { $cMuted })
+  Update-DicaFps
+}
+
+# Mostra ao lado do combo quanto de FPS cada jogador vai ter com os monitores escolhidos agora.
+function Update-DicaFps {
+  $modo = $Script:ModosFps[[Math]::Max($cbFps.SelectedIndex, 0)].Id
+  $mons = @($Script:monitores)
+  $txt = { param($hz) $f = Get-FpsMaximo $hz $modo; if ($f -ge $Script:FpsIlimitado) { 'ilimitado' } elseif ($f -gt 0) { "$f FPS" } else { 'sem mudança' } }
+  if ($mons.Count -eq 0) { $lblFps.Text = ''; return }
+  $h1 = Get-HzMonitor $mons[[Math]::Max($cbMon1.SelectedIndex, 0)].DeviceName
+  if ($cbDiv.SelectedIndex -eq 2 -and $mons.Count -ge 2) {
+    $h2 = Get-HzMonitor $mons[[Math]::Max($cbMon2.SelectedIndex, 0)].DeviceName
+    $lblFps.Text = "J1: $(& $txt $h1) | J2: $(& $txt $h2)"
+  } else {
+    $lblFps.Text = "$h1 Hz: $(& $txt $h1) por jogador"
+  }
 }
 $cbDiv.Add_SelectedIndexChanged({ Update-EstadoMonitores })
+$cbFps.Add_SelectedIndexChanged({ Update-DicaFps })
+$cbMon1.Add_SelectedIndexChanged({ Update-DicaFps })
+$cbMon2.Add_SelectedIndexChanged({ Update-DicaFps })
 
 function Save-PainelConfig {
   for ($i = 0; $i -lt 2; $i++) {
@@ -311,6 +367,7 @@ function Save-PainelConfig {
   $cfg | Add-Member -Force -NotePropertyName travarMouse -NotePropertyValue ([bool]$chkTravarMouse.Checked)
   $cfg | Add-Member -Force -NotePropertyName monitorJ1 -NotePropertyValue ([Math]::Max($cbMon1.SelectedIndex, 0))
   $cfg | Add-Member -Force -NotePropertyName monitorJ2 -NotePropertyValue ([Math]::Max($cbMon2.SelectedIndex, 0))
+  $cfg | Add-Member -Force -NotePropertyName fps -NotePropertyValue $Script:ModosFps[[Math]::Max($cbFps.SelectedIndex, 0)].Id
   $erros = @(Test-Kit $cfg)
   if ($erros.Count) { $status.ForeColor = $cErro; $status.Text = $erros -join ' '; return $false }
   Save-KitConfig $cfg
@@ -399,7 +456,7 @@ function Set-PastaMinecraftAtiva([string]$novaPasta) {
 }
 
 $btPastaMc.Add_Click({
-  $menuPastas = New-Object Windows.Forms.ContextMenuStrip
+  $menuPastas = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menuPastas
   $detectadas = @(Get-PastasMinecraftDetectadas $Script:mc)
   foreach ($d in $detectadas) {
     $marc = $(if ($d.Caminho.TrimEnd('\') -ieq $Script:mc.TrimEnd('\')) { '✓ ' } else { '   ' })
@@ -420,7 +477,7 @@ $btPastaMc.Add_Click({
   $menuPastas.Show($btPastaMc, (New-Object Drawing.Point(0, -$menuPastas.PreferredSize.Height)))
 })
 $btShaders.Add_Click({
-  $menuSh = New-Object Windows.Forms.ContextMenuStrip
+  $menuSh = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menuSh
   foreach ($sh in $Script:ShadersRecomendados) {
     $mi = $menuSh.Items.Add("Baixar e aplicar: $($sh.Nome)")
     $idCap = $sh.Id; $nomeCap = $sh.Nome
@@ -495,9 +552,11 @@ $timer.Start()
 
 if ($Captura) {
   $form.Add_Shown({
-    $form.Refresh(); Start-Sleep -Milliseconds 300
-    $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
-    $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+    $form.Refresh(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents()
+    # Captura da tela (não DrawToBitmap) para mostrar a moldura real do Windows.
+    $b = $form.Bounds
+    $bmp = New-Object Drawing.Bitmap($b.Width, $b.Height)
+    $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $b.Size); $g.Dispose()
     $bmp.Save((Join-Path $Script:KitDir "painel.png")); $form.Close()
   })
   [void]$form.ShowDialog()
@@ -510,7 +569,7 @@ $tray.Icon = $(if ($Script:iconeApp) { $Script:iconeApp } else { [Drawing.System
 $tray.Text = 'MC SplitKit (F8 para abrir/ocultar)'
 $tray.Visible = $true
 
-$menu = New-Object Windows.Forms.ContextMenuStrip
+$menu = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menu
 $miToggle = $menu.Items.Add('Abrir / Ocultar (F8)')
 $miIniciar = $menu.Items.Add('Iniciar 2 jogadores')
 $miSair = $menu.Items.Add('Sair')
