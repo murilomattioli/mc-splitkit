@@ -454,6 +454,26 @@ function Set-FpsPeloMonitor([string]$dir, $cfg, [int]$i) {
   if ($fps -gt 0) { Set-OpcaoMinecraft $dir 'maxFps' ([string]$fps) }
 }
 
+# Mod de skins do TLauncher (TLSkinCape) já baixado pelo próprio TLauncher em libraries.
+# Ele busca a skin pelo apelido no servidor do TLauncher, então funciona com o nome e o UUID offline
+# que o kit já usa (não muda a identidade do jogador nos mundos).
+function Get-ModSkinsTLauncher([string]$mc, [string[]]$versoes) {
+  $raiz = Join-Path $mc 'libraries\org\tlauncher'
+  if (-not (Test-Path $raiz)) { return $null }
+  # Se o mod já está na pasta mods, não carrega de novo.
+  if (Get-ChildItem (Join-Path $mc 'mods') -Filter 'tl_skin_cape*.jar' -ErrorAction SilentlyContinue) { return $null }
+  foreach ($v in $versoes) {
+    if (-not $v -or $v -notmatch '(\d+\.\d+(\.\d+)?)') { continue }
+    $num = $Matches[1]
+    $pasta = Join-Path $raiz "tl_skin_cape_fabric_$num"
+    if (-not (Test-Path $pasta)) { continue }
+    $jar = Get-ChildItem $pasta -Recurse -Filter '*.jar' -ErrorAction SilentlyContinue |
+      Sort-Object { try { [version]$_.Directory.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+    if ($jar) { return $jar.FullName }
+  }
+  return $null
+}
+
 function Get-OfflineUuid([string]$nome) {
   $bytes = [Text.Encoding]::UTF8.GetBytes("OfflinePlayer:$nome")
   $hash = [Security.Cryptography.MD5]::Create().ComputeHash($bytes)
@@ -643,6 +663,10 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   if (Test-Path (Join-Path $nat 'lwjgl')) { $jvmLines.Add("`"-Dorg.lwjgl.system.SharedLibraryExtractPath=$($nat -replace '\\','\\')\\lwjgl`"") }
   if (Test-Path (Join-Path $nat 'netty')) { $jvmLines.Add("`"-Dio.netty.native.workdir=$($nat -replace '\\','\\')\\netty`"") }
   if ($mainClass -like '*fabric*')        { $jvmLines.Add('"-DFabricMcEmu= net.minecraft.client.main.Main "') }
+  if ($mainClass -like '*fabric*' -and $cfg.skinsTLauncher -ne $false) {
+    $modSkins = Get-ModSkinsTLauncher $mc @($versao, $parentName)
+    if ($modSkins) { $jvmLines.Add("`"-Dfabric.addMods=$($modSkins -replace '\\','\\')`"") }
+  }
   $jvmLines.Add('-cp')
   $jvmLines.Add("`"$($cpJoined -replace '\\','\\')`"")
   [IO.File]::WriteAllText($jvmFile, ($jvmLines -join "`n"), [Text.UTF8Encoding]::new($false))
