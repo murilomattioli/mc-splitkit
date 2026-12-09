@@ -61,7 +61,7 @@ Play Minecraft Java Edition with 2 players on one Windows PC: split screen on on
 4. Click **Start 2 players**.
 5. Press `F8` at any time to show or hide the panel.
 
-> The panel follows the Windows language (English or Portuguese). To switch, click the **PT** / **EN** button at the top right of the panel, or right-click the tray icon and choose **Language: English** or **Idioma: Português**.
+> The panel follows the Windows language (English or Portuguese). To switch, click the language button (**EN** or **PT**) at the top right of the panel and choose **English** or **Português (Brasil)**. The same menu is in the tray icon, under **Idioma · Language**. The panel reopens in the chosen language.
 
 ## The panel
 
