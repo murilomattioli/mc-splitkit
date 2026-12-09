@@ -40,7 +40,7 @@ $cfg = Read-KitConfig
 $cfg | Add-Member -Force -NotePropertyName pastaMinecraft -NotePropertyValue $mc
 Save-KitConfig $cfg
 
-# Cria atalho silencioso "MC Splitscreen" na Área de Trabalho e no Menu Iniciar
+# Cria atalho silencioso "MC SplitKit" na Área de Trabalho e no Menu Iniciar
 Set-AtalhosKit $PSScriptRoot
-Write-Host '  Atalho "MC Splitscreen" criado na Área de Trabalho e no Menu Iniciar'
-Write-Host 'Pronto. Abra o Minecraft com o Fabric 26.3 uma vez, com os controles ligados, e depois use o atalho MC Splitscreen.'
+Write-Host '  Atalho "MC SplitKit" criado na Área de Trabalho e no Menu Iniciar'
+Write-Host 'Pronto. Abra o Minecraft com o Fabric 26.3 uma vez, com os controles ligados, e depois use o atalho MC SplitKit.'

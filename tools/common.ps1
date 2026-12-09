@@ -1013,7 +1013,11 @@ function Set-AtalhosKit([string]$pastaApp) {
   $vbs     = Join-Path $pastaApp 'tools\silencio.vbs'
   $painel  = Join-Path $pastaApp 'tools\painel.ps1'
   $icoApp  = Join-Path $pastaApp 'assets\mc-splitkit.ico'
-  $icone   = $(if (Test-Path $icoApp) { $icoApp } else {
+  $exeApp  = try { Update-LancadorKit $pastaApp } catch { $null }
+  if (-not $exeApp) { $exeApp = Join-Path $pastaApp 'MC SplitKit.exe' }
+  # O ícone vem do lançador (ícone embutido nele): o Windows guarda ícones em cache pelo caminho,
+  # e apontar para o .exe faz os atalhos antigos, que usavam o .ico, mostrarem o ícone novo.
+  $icone   = $(if (Test-Path $exeApp) { $exeApp } elseif (Test-Path $icoApp) { $icoApp } else {
     @(
       (Join-Path (Get-PastaMinecraft) 'TLauncher.exe'),
       (Join-Path $env:LOCALAPPDATA 'Programs\Minecraft Launcher\MinecraftLauncher.exe'),
@@ -1024,9 +1028,18 @@ function Set-AtalhosKit([string]$pastaApp) {
   $wsh = New-Object -ComObject WScript.Shell
   foreach ($pastaAtalho in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
     if ($pastaAtalho -and (Test-Path $pastaAtalho)) {
-      $lnk = $wsh.CreateShortcut((Join-Path $pastaAtalho 'MC Splitscreen.lnk'))
-      $lnk.TargetPath       = $wscript
-      $lnk.Arguments        = "//B //Nologo `"$vbs`" `"$painel`""
+      # Nome antigo: some para não sobrar um atalho repetido (e com ícone velho no menu Iniciar).
+      Remove-Item -LiteralPath (Join-Path $pastaAtalho 'MC Splitscreen.lnk') -Force -ErrorAction SilentlyContinue
+      $lnk = $wsh.CreateShortcut((Join-Path $pastaAtalho 'MC SplitKit.lnk'))
+      # Aponta para o lançador: o Windows mostra o nome e o ícone do próprio app.
+      # Sem o .exe (C# indisponível), volta ao painel via wscript.
+      if (Test-Path $exeApp) {
+        $lnk.TargetPath = $exeApp
+        $lnk.Arguments  = ''
+      } else {
+        $lnk.TargetPath = $wscript
+        $lnk.Arguments  = "//B //Nologo `"$vbs`" `"$painel`""
+      }
       $lnk.WorkingDirectory = $pastaApp
       $lnk.Description      = 'MC SplitKit - Minecraft Splitscreen'
       if ($icone) { $lnk.IconLocation = "$icone,0" }
