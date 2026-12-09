@@ -4,7 +4,7 @@ English · [Português (Brasil)](README.pt-BR.md)
 
 Play Minecraft Java Edition with 2 players on one Windows PC: split screen on one monitor, or one game per monitor. The kit uses [Fabric](https://fabricmc.net/) and [Controlify](https://modrinth.com/mod/controlify) for controllers, and a small panel to set everything up.
 
-![MC SplitKit panel, Players tab](docs/img/panel-players.png)
+![MC SplitKit panel, Players tab](docs/img/splitkit-players.png)
 
 ## Contents
 
@@ -66,13 +66,13 @@ Play Minecraft Java Edition with 2 players on one Windows PC: split screen on on
 
 Each player has a profile, a controller and a skin preview. **Teclado** (Keyboard) gives that player the keyboard and mouse. **Abrir** (Open) starts only that player, without closing the other one.
 
-![Players tab](docs/img/panel-players.png)
+![Players tab](docs/img/splitkit-players.png)
 
 ### Perfis (Profiles)
 
 Offline profiles, each with its own `saves` folder. Add a profile with the **+** button. **Remover** (Remove) takes it off the list and keeps its saves.
 
-![Profiles tab](docs/img/panel-profiles.png)
+![Profiles tab](docs/img/splitkit-profiles.png)
 
 ### Jogo e Tela (Game and Screen)
 
@@ -88,13 +88,13 @@ Offline profiles, each with its own `saves` folder. Add a profile with the **+**
 | **Janelas** | Places the game windows side by side again. |
 | **Atualização** | Checks for a new version. |
 
-![Game and Screen tab](docs/img/panel-game-screen.png)
+![Game and Screen tab](docs/img/splitkit-game-screen.png)
 
 ### Saves
 
 Moves the saves of all profiles to another disk. Choose the folders on the left and the destination on the right. The panel checks the disk, the free space and whether Minecraft is closed before it starts. The old folders stay under **Cópias antigas** (Old copies) until you delete them.
 
-![Saves tab](docs/img/panel-saves.png)
+![Saves tab](docs/img/splitkit-saves.png)
 
 ### Bottom bar
 

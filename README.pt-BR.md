@@ -4,7 +4,7 @@
 
 Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela dividida em um monitor ou um jogo por monitor. O kit usa o [Fabric](https://fabricmc.net/) e o [Controlify](https://modrinth.com/mod/controlify) para os controles, e um painel pequeno para configurar tudo.
 
-![Painel do MC SplitKit, aba Jogadores](docs/img/panel-players.png)
+![Painel do MC SplitKit, aba Jogadores](docs/img/splitkit-players.png)
 
 ## Índice
 
@@ -64,13 +64,13 @@ Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela divid
 
 Cada jogador tem perfil, controle e prévia da skin. **Teclado** dá o teclado e o mouse para aquele jogador. **Abrir** abre só aquele jogador, sem fechar o outro.
 
-![Aba Jogadores](docs/img/panel-players.png)
+![Aba Jogadores](docs/img/splitkit-players.png)
 
 ### Perfis
 
 Perfis offline, cada um com a própria pasta `saves`. Adicione um perfil com o botão **+**. **Remover** tira o perfil da lista e mantém os saves.
 
-![Aba Perfis](docs/img/panel-profiles.png)
+![Aba Perfis](docs/img/splitkit-profiles.png)
 
 ### Jogo e Tela
 
@@ -86,13 +86,13 @@ Perfis offline, cada um com a própria pasta `saves`. Adicione um perfil com o b
 | **Janelas** | Coloca as janelas do jogo lado a lado de novo. |
 | **Atualização** | Procura uma versão nova. |
 
-![Aba Jogo e Tela](docs/img/panel-game-screen.png)
+![Aba Jogo e Tela](docs/img/splitkit-game-screen.png)
 
 ### Saves
 
 Move os saves de todos os perfis para outro disco. Escolha as pastas à esquerda e o destino à direita. Antes de começar, o painel confere o disco, o espaço livre e se o Minecraft está fechado. As pastas antigas ficam em **Cópias antigas** até você apagar.
 
-![Aba Saves](docs/img/panel-saves.png)
+![Aba Saves](docs/img/splitkit-saves.png)
 
 ### Barra de baixo
 
