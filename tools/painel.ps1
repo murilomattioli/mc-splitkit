@@ -1,4 +1,4 @@
-﻿# MC SplitKit - painel HUD em 3 passos (Jogadores, Galeria, Jogo e Tela) + bandeja + F8.
+﻿# MC SplitKit - painel HUD em 4 abas (Jogadores, Perfis, Jogo e Tela, Saves) + bandeja + F8.
 param([switch]$Captura, [switch]$SegundoPlano, [int]$AbaInicial = 0)
 . (Join-Path $PSScriptRoot 'common.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -48,13 +48,19 @@ function Get-JanelasMinecraft {
     Sort-Object StartTime
 }
 
+# Organiza cada janela na área do seu jogador (funciona com só um jogador aberto ou com um que foi reaberto).
 function Set-JanelasLadoALado([switch]$Forcar) {
-  $jan = @(Get-JanelasMinecraft)
-  if ($jan.Count -lt 2) { return "Janelas do Minecraft abertas: $($jan.Count) de 2." }
-  $chave = ($jan[0..1] | ForEach-Object { $_.Id }) -join ','
+  $h = Get-JanelasJogadores
+  $abertas = @($h | Where-Object { $_ -ne [IntPtr]::Zero }).Count
+  if ($abertas -eq 0) { return 'Janelas do Minecraft abertas: 0 de 2.' }
+  $chave = "$($h[0]),$($h[1])"
   if (-not $Forcar -and $Script:organizadas[$chave]) { return $null }
-  Set-JanelasDivididas $jan $cfg
+  for ($i = 0; $i -lt 2; $i++) { Set-JanelaJogador $h[$i] $i $cfg }
+  for ($i = 0; $i -lt 2; $i++) {
+    if ($cfg.jogadores[$i].teclado -and $h[$i] -ne [IntPtr]::Zero) { [void][KitWin32]::SetForegroundWindow($h[$i]) }
+  }
   $Script:organizadas[$chave] = $true
+  if ($abertas -lt 2) { return "Janela organizada (1 de 2 jogadores aberto)." }
   $modo = switch ($cfg.divisao) { 'horizontal' { 'em cima e embaixo' } 'monitores' { 'um jogo por monitor' } default { 'lado a lado' } }
   return "Janelas organizadas ($modo)."
 }
@@ -84,17 +90,28 @@ $Script:iconeApp = $null
 $icoArq = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\mc-splitkit.ico'
 if (Test-Path $icoArq) { try { $Script:iconeApp = New-Object Drawing.Icon($icoArq); $form.Icon = $Script:iconeApp } catch { } }
 
-function New-Lbl($pai, $txt, $x, $y, $w, $h, $fonte, $cor) {
+# Grade do layout: margem 24, espaço entre blocos 16, respiro interno dos cartões 20, altura de botão 44.
+$M = 24; $G = 16; $PAD = 20; $HB = 44
+
+# Dicas flutuantes no estilo do tooltip do jogo: o texto longo sai da tela e aparece ao parar o mouse.
+$dica = New-Object KitDica
+$dica.Fonte = $fSub
+function Set-Dica($ctrl, $txt) { $dica.SetToolTip($ctrl, $txt) }
+
+function New-Lbl($pai, $txt, $x, $y, $w, $h, $fonte, $cor, $icone) {
   $l = New-Object KitRotulo
   $l.Text = $txt; $l.Location = New-Object Drawing.Point($x, $y); $l.Size = New-Object Drawing.Size($w, $h)
   $l.Font = $fonte; $l.ForeColor = $cor; $l.TextAlign = 'MiddleLeft'
+  if ($icone) { $l.Icone = $icone }
   $pai.Controls.Add($l); return $l
 }
 
-function New-Btn($pai, $txt, $x, $y, $w, $h, $principal) {
+function New-Btn($pai, $txt, $x, $y, $w, $h, $principal, $icone, $dicaTxt) {
   $b = New-Object KitBotao
   $b.Text = $txt; $b.Location = New-Object Drawing.Point($x, $y); $b.Size = New-Object Drawing.Size($w, $h)
   $b.Verde = [bool]$principal; $b.Font = $fBase
+  if ($icone) { $b.Icone = $icone }
+  if ($dicaTxt) { Set-Dica $b $dicaTxt }
   $pai.Controls.Add($b); return $b
 }
 
@@ -118,56 +135,72 @@ function New-Card($pai, $x, $y, $w, $h) {
 }
 
 # ---------- cabeçalho + abas ----------
-[void](New-Lbl $form "MC SplitKit v$Script:KitVersao" 22 12 400 30 $fTitulo $cTexto)
-[void](New-Lbl $form 'F8 abre ou oculta o HUD por cima do jogo' 22 42 460 20 $fSub $cMuted)
-$btUpdateTopo = New-Btn $form 'Atualizar' 548 16 190 36 $true
+$lblTitulo = New-Lbl $form 'MC SplitKit' $M 16 156 30 $fTitulo $cTexto
+$lblVersao = New-Lbl $form "v$Script:KitVersao" 184 20 120 26 $fSub $cMuted
+$lblAtalho = New-Lbl $form 'F8 mostra/oculta' 436 16 300 30 $fSub $cMuted
+$lblAtalho.TextAlign = 'MiddleRight'
+Set-Dica $lblAtalho 'F8 abre ou oculta este HUD por cima do jogo'
+$btUpdateTopo = New-Btn $form 'Atualizar' 516 12 220 38 $true 'baixar'
 $btUpdateTopo.Visible = $false
 
 $tabBtns = @()
-$tabNomes = @('Jogadores', 'Perfis', 'Jogo e Tela')
-for ($t = 0; $t -lt 3; $t++) {
-  $tb = New-Btn $form $tabNomes[$t] (22 + $t * 242) 74 230 38 $false
+$tabNomes = @('Jogadores', 'Perfis', 'Jogo e Tela', 'Saves')
+$tabIcones = @('controle', 'perfil', 'engrenagem', 'disco')
+# 4 abas de 172 px com 8 de espaço ocupam a largura útil (712).
+for ($t = 0; $t -lt 4; $t++) {
+  $tb = New-Btn $form $tabNomes[$t] ($M + $t * 180) 64 172 40 $false $tabIcones[$t]
   $tb.Font = $fBold
   $tabBtns += $tb
 }
 
 $pags = @()
-for ($t = 0; $t -lt 3; $t++) {
+for ($t = 0; $t -lt 4; $t++) {
   $pg = New-Object Windows.Forms.Panel
-  $pg.Location = '22,124'; $pg.Size = '716,352'; $pg.BackColor = $cFundo; $pg.Visible = ($t -eq 0)
+  $pg.Location = New-Object Drawing.Point($M, 120); $pg.Size = '712,344'; $pg.BackColor = $cFundo; $pg.Visible = ($t -eq 0)
   $form.Controls.Add($pg)
   $pags += $pg
 }
 
 function Set-Aba([int]$idx) {
-  for ($t = 0; $t -lt 3; $t++) {
+  for ($t = 0; $t -lt 4; $t++) {
     $pags[$t].Visible = ($t -eq $idx)
     $tabBtns[$t].Selecionado = ($t -eq $idx)
     $tabBtns[$t].Invalidate()
   }
+  if ($idx -eq 3) { Open-AbaSaves }
 }
-for ($t = 0; $t -lt 3; $t++) { $iCap = $t; $tabBtns[$t].Add_Click({ Set-Aba $iCap }.GetNewClosure()) }
+for ($t = 0; $t -lt 4; $t++) { $iCap = $t; $tabBtns[$t].Add_Click({ Set-Aba $iCap }.GetNewClosure()) }
 
 # ---------- ABA 1: JOGADORES (2 cards lado a lado, com a skin de cada perfil) ----------
+# Cartão: título | skin à esquerda, perfil/controle/teclado à direita | ação principal + pasta embaixo.
 $linhas = @()
+$CW = 348; $COL = 144; $CWD = $CW - $COL - $PAD
 for ($i = 0; $i -lt 2; $i++) {
-  $card = New-Card $pags[0] ($i * 366) 0 350 352
+  $card = New-Card $pags[0] ($i * ($CW + $G)) 0 $CW 344
 
-  $lado = $(if ($i -eq 0) { 'Jogador 1 (Principal)' } else { 'Jogador 2' })
-  [void](New-Lbl $card $lado 16 12 318 28 $fBold $cTexto)
+  [void](New-Lbl $card "Jogador $($i + 1)" $PAD 16 180 28 $fBold $cTexto)
+  if ($i -eq 0) {
+    $tag = New-Lbl $card 'principal' 200 16 ($CW - 200 - $PAD) 28 $fSub $cMuted
+    $tag.TextAlign = 'MiddleRight'
+    Set-Dica $tag 'O Jogador 1 usa a pasta principal do Minecraft'
+  }
 
   $skin = New-Object KitSkinView
-  $skin.Location = '16,48'; $skin.Size = '104,184'; $skin.Font = $fSub; $card.Controls.Add($skin)
+  $skin.Location = New-Object Drawing.Point($PAD, 60); $skin.Size = '108,196'; $skin.Font = $fSub; $card.Controls.Add($skin)
 
-  [void](New-Lbl $card 'Perfil offline' 134 48 200 20 $fSub $cMuted)
-  $cbPerf = New-Combo $card 134 70 200
-  [void](New-Lbl $card 'Controle' 134 122 200 20 $fSub $cMuted)
-  $cbCtrl = New-Combo $card 134 144 200
+  [void](New-Lbl $card 'Perfil' $COL 60 $CWD 22 $fSub $cMuted 'perfil')
+  $cbPerf = New-Combo $card $COL 86 $CWD
+  Set-Dica $cbPerf 'Perfil offline: cada um tem mundos e inventário próprios'
+  [void](New-Lbl $card 'Controle' $COL 138 $CWD 22 $fSub $cMuted 'controle')
+  $cbCtrl = New-Combo $card $COL 164 $CWD
 
-  $tec = New-Check $card 'Usar teclado e mouse' 16 248 318 $cfg.jogadores[$i].teclado
+  $tec = New-Check $card 'Teclado' $COL 224 $CWD $cfg.jogadores[$i].teclado
+  Set-Dica $tec 'Este jogador usa teclado e mouse (só um dos dois pode usar)'
 
-  $btSavesJ = New-Btn $card 'Abrir pasta de saves' 16 292 318 38 $false
+  $btAbrirJ = New-Btn $card 'Abrir' $PAD (344 - $PAD - $HB) ($CW - 2 * $PAD - $HB - 8) $HB $false 'play' 'Abre só este jogador, sem fechar o outro'
+  $btSavesJ = New-Btn $card '' ($CW - $PAD - $HB) (344 - $PAD - $HB) $HB $HB $false 'pasta' 'Pasta de saves deste perfil'
   $idxCap = $i
+  $btAbrirJ.Add_Click({ Start-Jogador ($idxCap + 1) }.GetNewClosure())
   $btSavesJ.Add_Click({
     $dir = Get-PastaPerfil $mc $cfg ([string]$linhas[$idxCap].Perfil.SelectedItem)
     Start-Process explorer.exe (Join-Path $dir 'saves')
@@ -180,27 +213,34 @@ $linhas[0].Teclado.Add_CheckedChanged({ if ($linhas[0].Teclado.Checked) { $linha
 $linhas[1].Teclado.Add_CheckedChanged({ if ($linhas[1].Teclado.Checked) { $linhas[0].Teclado.Checked = $false } })
 
 # ---------- ABA 2: GALERIA DE PERFIS ----------
-$cardGal = New-Card $pags[1] 0 0 716 352
+$cardGal = New-Card $pags[1] 0 0 712 344
 
-[void](New-Lbl $cardGal 'Cada perfil mantém seus próprios mundos e inventário' 16 12 684 22 $fSub $cMuted)
 $lbPerfis = New-Object KitLista
-$lbPerfis.Location = '16,42'; $lbPerfis.Size = '420,246'; $lbPerfis.Font = $fBase
+$lbPerfis.Location = New-Object Drawing.Point($PAD, $PAD); $lbPerfis.Size = '428,304'; $lbPerfis.Font = $fBase
 $cardGal.Controls.Add($lbPerfis)
+Set-Dica $lbPerfis 'Cada perfil mantém seus próprios mundos e inventário'
 
-[void](New-Lbl $cardGal 'Novo perfil offline' 452 42 248 22 $fSub $cMuted)
+$GX = 468; $GW = 712 - $PAD - $GX
+[void](New-Lbl $cardGal 'Novo perfil' $GX $PAD $GW 22 $fSub $cMuted 'perfil')
 $txtNovo = New-Object KitCampo
-$txtNovo.Location = '452,66'; $txtNovo.Size = '248,38'; $txtNovo.Font = $fBase
+$txtNovo.Location = New-Object Drawing.Point($GX, 46); $txtNovo.Size = New-Object Drawing.Size(($GW - $HB - 8), $HB); $txtNovo.Font = $fBase
 $cardGal.Controls.Add($txtNovo)
+$btAddPerf = New-Btn $cardGal '' ($GX + $GW - $HB) 46 $HB $HB $true 'mais' 'Adicionar perfil offline'
 
-$btAddPerf = New-Btn $cardGal '+ Adicionar perfil' 452 114 248 38 $true
-$btAbrirGal = New-Btn $cardGal 'Abrir saves do perfil' 452 160 248 38 $false
-$btRemPerf = New-Btn $cardGal 'Remover selecionado' 16 298 248 38 $false
+$divGal = New-Object KitDivisor
+$divGal.Location = New-Object Drawing.Point($GX, 110); $divGal.Width = $GW; $cardGal.Controls.Add($divGal)
+
+[void](New-Lbl $cardGal 'Selecionado' $GX 130 $GW 22 $fSub $cMuted)
+$btAbrirGal = New-Btn $cardGal 'Saves' $GX 156 (($GW - 8) / 2) $HB $false 'pasta' 'Abrir a pasta de saves do perfil selecionado'
+$btRemPerf = New-Btn $cardGal 'Remover' ($GX + ($GW + 8) / 2) 156 (($GW - 8) / 2) $HB $false 'lixeira' 'Remover da lista (os saves são preservados)'
 
 # ---------- ABA 3: JOGO E TELA ----------
-$cardCfg = New-Card $pags[2] 0 0 716 352
+# Duas colunas com o mesmo ritmo: rótulo (22) + campo (36), 72 px por linha.
+$cardCfg = New-Card $pags[2] 0 0 712 344
+$C1 = $PAD; $C2 = 364; $CL = 328
 
-[void](New-Lbl $cardCfg 'Versão do Minecraft' 18 12 336 22 $fBold $cTexto)
-$cbVer = New-Combo $cardCfg 18 38 336
+[void](New-Lbl $cardCfg 'Versão' $C1 16 $CL 22 $fSub $cMuted 'bloco')
+$cbVer = New-Combo $cardCfg $C1 42 $CL
 function Update-ListaVersoes {
   $cbVer.Items.Clear()
   $versoes = @(Get-VersoesInstaladas $mc)
@@ -223,37 +263,404 @@ $cbVer.Add_SelectedIndexChanged({
   }
 })
 
-[void](New-Lbl $cardCfg 'Modo de tela' 18 84 336 22 $fBold $cTexto)
-$cbDiv = New-Combo $cardCfg 18 110 336
+[void](New-Lbl $cardCfg 'Modo de tela' $C1 88 $CL 22 $fSub $cMuted 'janelas')
+$cbDiv = New-Combo $cardCfg $C1 114 $CL
 [void]$cbDiv.Items.Add('Vertical (lado a lado)')
 [void]$cbDiv.Items.Add('Horizontal (em cima / embaixo)')
 [void]$cbDiv.Items.Add('Um jogo por monitor')
 $cbDiv.SelectedIndex = switch ($cfg.divisao) { 'horizontal' { 1 } 'monitores' { 2 } default { 0 } }
 
-$lblMon1 = New-Lbl $cardCfg 'Monitor do Jogador 1' 362 12 336 22 $fBold $cTexto
-$cbMon1 = New-Combo $cardCfg 362 38 336
-$lblMon2 = New-Lbl $cardCfg 'Monitor do Jogador 2' 362 84 336 22 $fBold $cTexto
-$cbMon2 = New-Combo $cardCfg 362 110 336
-
-[void](New-Lbl $cardCfg 'Limite de FPS' 18 156 336 22 $fBold $cTexto)
-$cbFps = New-Combo $cardCfg 18 182 336
+[void](New-Lbl $cardCfg 'FPS' $C1 160 80 22 $fSub $cMuted 'raio')
+$cbFps = New-Combo $cardCfg $C1 186 $CL
 foreach ($k in $Script:ModosFps) { [void]$cbFps.Items.Add($k.Rotulo) }
 $cbFps.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($Script:ModosFps | ForEach-Object { $_.Id }), [string]$cfg.fps))
-$lblFps = New-Lbl $cardCfg '' 362 182 336 36 $fSub $cMuted
+# A dica de FPS por jogador fica ao lado do rótulo, alinhada à direita, para não ocupar uma linha própria.
+$lblFps = New-Lbl $cardCfg '' ($C1 + 80) 160 ($CL - 80) 22 $fSub $cMuted
+$lblFps.TextAlign = 'MiddleRight'
 
-$chkTelaCheia = New-Check $cardCfg 'Tela cheia sem bordas (cobre a barra de tarefas)' 18 230 680 $cfg.telaCheia
-$chkTravarMouse = New-Check $cardCfg 'Travar mouse no jogador de teclado (F8 ou Alt+Tab libera)' 18 262 680 $cfg.travarMouse
+$lblMon1 = New-Lbl $cardCfg 'Monitor J1' $C2 16 $CL 22 $fSub $cMuted 'monitor'
+$cbMon1 = New-Combo $cardCfg $C2 42 $CL
+$lblMon2 = New-Lbl $cardCfg 'Monitor J2' $C2 88 $CL 22 $fSub $cMuted 'monitor'
+$cbMon2 = New-Combo $cardCfg $C2 114 $CL
 
-$btAtualizar = New-Btn $cardCfg 'Atualizar controles' 18 300 216 38 $false
-$btJanelas   = New-Btn $cardCfg 'Reorganizar janelas' 250 300 216 38 $false
-$btCheckUpd  = New-Btn $cardCfg 'Buscar atualização' 482 300 216 38 $false
+$chkTelaCheia = New-Check $cardCfg 'Tela cheia sem bordas' $C2 182 $CL $cfg.telaCheia
+Set-Dica $chkTelaCheia 'Cobre a barra de tarefas'
+$chkTravarMouse = New-Check $cardCfg 'Travar mouse' $C2 214 $CL $cfg.travarMouse
+Set-Dica $chkTravarMouse "Prende o mouse na janela do jogador de teclado`nF8 ou Alt+Tab libera"
+
+$divCfg = New-Object KitDivisor
+$divCfg.Location = New-Object Drawing.Point($PAD, 260); $divCfg.Width = 712 - 2 * $PAD; $cardCfg.Controls.Add($divCfg)
+
+$BW = [int]((712 - 2 * $PAD - 2 * $G) / 3)
+$btAtualizar = New-Btn $cardCfg 'Controles' $PAD 280 $BW $HB $false 'atualizar' 'Procurar controles e monitores de novo'
+$btJanelas   = New-Btn $cardCfg 'Janelas' ($PAD + $BW + $G) 280 $BW $HB $false 'janelas' 'Reorganizar as janelas dos jogadores'
+$btCheckUpd  = New-Btn $cardCfg 'Atualização' ($PAD + 2 * ($BW + $G)) 280 $BW $HB $false 'baixar' 'Buscar nova versão do MC SplitKit'
+
+# ---------- ABA 4: SAVES (mudar os mundos de pasta ou de disco) ----------
+# Motor em mover-saves.ps1. O painel fecha o jogo (salvando) antes de mover e abre os dois de novo no fim.
+# Com o MCHostKit junto (servidor.ps1), também desliga o servidor antes e liga de novo depois.
+$Script:TemServidor = Test-Path (Join-Path $PSScriptRoot 'servidor.ps1')
+if ($Script:TemServidor) { . (Join-Path $PSScriptRoot 'servidor.ps1') }
+. (Join-Path $PSScriptRoot 'mover-saves.ps1')
+
+$cardSav = New-Card $pags[3] 0 0 712 344
+$cardMov = New-Card $pags[3] 0 0 712 344
+$cardMov.Visible = $false
+
+[void](New-Lbl $cardSav 'O que mover' $C1 16 $CL 22 $fSub $cMuted 'disco')
+$lbLocais = New-Object KitListaMarcar
+$lbLocais.Location = New-Object Drawing.Point($C1, 42); $lbLocais.Size = New-Object Drawing.Size($CL, 222)
+$lbLocais.Font = $fBase; $lbLocais.FonteSub = $fSub
+$cardSav.Controls.Add($lbLocais)
+$btCopias = New-Btn $cardSav 'Cópias antigas' $C1 280 $CL $HB $false 'lixeira' "Pastas de antes de cada mudança, guardadas por segurança`nApague quando o jogo estiver abrindo os mundos no lugar novo"
+
+[void](New-Lbl $cardSav 'Para onde' $C2 16 $CL 22 $fSub $cMuted 'pasta')
+$cbDestino = New-Combo $cardSav $C2 42 ($CL - $ALT - 8)
+$btDestino = New-Btn $cardSav '' ($C2 + $CL - $ALT) 42 $ALT $ALT $false 'pasta' 'Escolher outra pasta'
+$lblDestino = New-Lbl $cardSav '' $C2 84 $CL 22 $fSub $cMuted
+$confPlano = New-Object KitConferencia
+$confPlano.Location = New-Object Drawing.Point($C2, 116); $confPlano.Size = New-Object Drawing.Size($CL, 152); $confPlano.Font = $fSub
+$cardSav.Controls.Add($confPlano)
+$btMover = New-Btn $cardSav 'Mover' $C2 280 $CL $HB $true 'disco'
+$btMover.Font = $fBold
+
+# Tela do andamento
+$lblMovTitulo = New-Lbl $cardMov '' $PAD 16 (712 - 2 * $PAD) 28 $fBold $cTexto
+$passos = New-Object KitPassos
+$passos.Location = New-Object Drawing.Point($PAD, 56); $passos.Size = New-Object Drawing.Size((712 - 2 * $PAD), 36); $passos.Font = $fSub
+$passos.Nomes = @('Conferir', 'Copiar', 'Comparar', 'Trocar', 'Testar')
+$cardMov.Controls.Add($passos)
+$barra = New-Object KitBarra
+$barra.Location = New-Object Drawing.Point($PAD, 108); $barra.Size = New-Object Drawing.Size((712 - 2 * $PAD), 36); $barra.Font = $fSub
+$cardMov.Controls.Add($barra)
+$lblMovRitmo = New-Lbl $cardMov '' $PAD 152 (712 - 2 * $PAD) 22 $fSub $cMuted
+$lblMovArq = New-Lbl $cardMov '' $PAD 176 (712 - 2 * $PAD) 22 $fSub $cMuted
+$lblMovArq.AutoEllipsis = $true
+$confMov = New-Object KitConferencia
+$confMov.Location = New-Object Drawing.Point($PAD, 152); $confMov.Size = New-Object Drawing.Size((712 - 2 * $PAD), 116); $confMov.Font = $fSub
+$confMov.Visible = $false
+$cardMov.Controls.Add($confMov)
+$btMovCancelar = New-Btn $cardMov 'Cancelar' (712 - $PAD - 220) 280 220 $HB $false '' 'Para a cópia e apaga só o que já foi copiado. Os mundos ficam onde estavam.'
+$btMovOk = New-Btn $cardMov 'Entendi' (712 - $PAD - 220) 280 220 $HB $true ''
+$btMovOk.Visible = $false
+
+$Script:destinos = @()          # valor de cada item do combo "Para onde"
+$Script:destinoOutro = $null    # pasta escolhida à mão
+$Script:planoSaves = $null
+$Script:tarefaMover = $null
+$Script:savesCarregado = $false
+
+function Test-MovendoNoPainel { return [bool]($Script:tarefaMover -and -not $Script:tarefaMover.fim) }
+
+function Get-IdsMarcados { @($lbLocais.Items | Where-Object { $_.Marcado } | ForEach-Object { $_.Id }) }
+
+function Update-ListaLocais {
+  $marcados = @(Get-IdsMarcados)
+  $primeira = -not $lbLocais.Items.Count
+  $lbLocais.BeginUpdate(); $lbLocais.Items.Clear()
+  foreach ($l in Get-LocaisSaves $Script:mc $cfg) {
+    $info = Get-InfoLocal $l
+    $it = New-Object KitItemMarcar
+    $it.Id = $l.id; $it.Texto = $l.rotulo; $it.Detalhe = Format-Bytes $info.bytes
+    $it.Sub = $(if ($info.real) { $info.real } else { 'ainda sem pasta' })
+    if ($info.movido) { $it.Etiqueta = 'movido' }
+    # Na primeira vez já vêm marcados os perfis que ainda estão no disco do Windows.
+    $it.Marcado = $(if ($primeira) { $l.tipo -eq 'perfil' -and -not $info.movido -and $info.disco -ieq $env:SystemDrive } else { $l.id -in $marcados })
+    [void]$lbLocais.Items.Add($it)
+  }
+  $lbLocais.EndUpdate()
+  $copias = @(Get-CopiasAntigas)
+  $btCopias.Text = $(if ($copias.Count) { "Cópias antigas ($($copias.Count))" } else { 'Cópias antigas' })
+  $btCopias.Enabled = [bool]$copias.Count
+}
+
+function Update-ListaDestinos {
+  $antes = $(if ($cbDestino.SelectedIndex -ge 0) { $Script:destinos[$cbDestino.SelectedIndex] } else { $null })
+  $cbDestino.Items.Clear(); $Script:destinos = @()
+  $discos = @(Get-DiscosDestino)
+  foreach ($d in $discos) {
+    $nome = $(if ($d.nome) { " $($d.nome)" } else { '' })
+    [void]$cbDestino.Items.Add("$($d.letra)$nome · $(Format-Bytes $d.livre) livres")
+    $Script:destinos += "$($d.letra)\MC-SplitKit"
+  }
+  if ($Script:destinoOutro) { [void]$cbDestino.Items.Add("Outra: $Script:destinoOutro"); $Script:destinos += $Script:destinoOutro }
+  if (@($lbLocais.Items | Where-Object { $_.Etiqueta }).Count) { [void]$cbDestino.Items.Add('De volta ao lugar original'); $Script:destinos += '*original*' }
+  $idx = [array]::IndexOf($Script:destinos, $antes)
+  if ($idx -lt 0) {
+    # Sugestão: o disco com mais espaço livre que não seja o do Windows.
+    $melhor = $discos | Where-Object { $_.letra -ine $env:SystemDrive } | Sort-Object { $_.livre } -Descending | Select-Object -First 1
+    $idx = $(if ($melhor) { [array]::IndexOf($Script:destinos, "$($melhor.letra)\MC-SplitKit") } else { 0 })
+  }
+  if ($cbDestino.Items.Count) { $cbDestino.SelectedIndex = [Math]::Max(0, $idx) }
+}
+
+function Get-DestinoEscolhido { if ($cbDestino.SelectedIndex -ge 0) { $Script:destinos[$cbDestino.SelectedIndex] } else { '' } }
+
+function Update-PlanoSaves {
+  if (Test-MovendoNoPainel) { return }
+  $form.Cursor = 'WaitCursor'
+  try { $p = Get-PlanoMover $Script:mc $cfg (Get-IdsMarcados) (Get-DestinoEscolhido) }
+  catch { $p = [ordered]@{ ok = $false; checks = @([ordered]@{ ok = $false; aviso = $false; texto = $_.Exception.Message; cod = '' }); itens = @(); bytes = 0; destino = $null } }
+  finally { $form.Cursor = 'Default' }
+  $Script:planoSaves = $p
+  $dest = Get-DestinoEscolhido
+  $lblDestino.Text = $(if ($dest -eq '*original*') { 'Cada mundo volta para a pasta de sempre' } elseif ($dest) { $dest } else { '' })
+  Set-Dica $lblDestino $lblDestino.Text
+
+  # Problemas primeiro, depois avisos, depois o que já está certo.
+  $confPlano.Limpar()
+  $ordem = @($p.checks | Where-Object { -not $_.ok }) + @($p.checks | Where-Object { $_.ok -and $_.aviso }) + @($p.checks | Where-Object { $_.ok -and -not $_.aviso })
+  foreach ($c in $ordem) {
+    $txt = $c.texto
+    if (-not $c.ok -and $c.cod -eq 'jogo') { $txt = 'O jogo está aberto: ele fecha sozinho (salvando) e abre de novo no fim.' }
+    if (-not $c.ok -and $c.cod -eq 'servidor') { $txt = 'O servidor está ligado: ele desliga (salvando) e liga de novo no fim.' }
+    $estado = $(if (-not $c.ok -and $c.cod) { 1 } elseif (-not $c.ok) { 2 } elseif ($c.aviso) { 1 } else { 0 })
+    $confPlano.Adicionar($estado, $txt)
+  }
+
+  $falhas = @($p.checks | Where-Object { -not $_.ok })
+  $resolvo = @($falhas | Where-Object { $_.cod })
+  $pode = ($p.itens.Count -gt 0) -and ($falhas.Count -eq $resolvo.Count)
+  $volta = $dest -eq '*original*'
+  $verbo = $(if ($volta) { 'Trazer de volta' } else { 'Mover' })
+  $Script:fecharJogo = [bool]($resolvo | Where-Object { $_.cod -eq 'jogo' })
+  $Script:desligarSrv = [bool]($resolvo | Where-Object { $_.cod -eq 'servidor' })
+  $btMover.Text = $(if (-not $pode) { $verbo }
+    elseif ($Script:fecharJogo -and $Script:desligarSrv) { 'Fechar tudo e mover' }
+    elseif ($Script:fecharJogo) { 'Fechar o jogo e mover' }
+    elseif ($Script:desligarSrv) { 'Desligar o servidor e mover' }
+    else { "$verbo ($(Format-Bytes $p.bytes))" })
+  $btMover.Enabled = $pode
+  Set-Dica $btMover $(if ($pode) { "Copia, confere arquivo por arquivo e só então troca a pasta.`nA pasta antiga fica guardada até você apagar." } else { 'Resolva os itens marcados em vermelho' })
+}
+
+function Open-AbaSaves([switch]$Recarregar) {
+  if (Test-MovendoNoPainel) { return }
+  if ($Script:savesCarregado -and -not $Recarregar) { Update-PlanoSaves; return }
+  $status.ForeColor = $cMuted; $status.Text = 'Medindo as pastas de saves...'; $form.Refresh()
+  $form.Cursor = 'WaitCursor'
+  try {
+    if ($Recarregar) { $Script:CacheInfo = @{} }
+    Update-ListaLocais; Update-ListaDestinos
+    $Script:savesCarregado = $true
+  } finally { $form.Cursor = 'Default' }
+  Update-PlanoSaves
+  $status.Text = "$($lbLocais.Items.Count) $(if ($lbLocais.Items.Count -eq 1) { 'local' } else { 'locais' }) de saves."
+}
+
+$lbLocais.add_MarcadosMudaram({ Update-PlanoSaves })
+$cbDestino.Add_SelectedIndexChanged({ if ($Script:savesCarregado) { Update-PlanoSaves } })
+$btDestino.Add_Click({
+  $dlg = New-Object Windows.Forms.FolderBrowserDialog
+  $dlg.Description = 'Escolha a pasta para onde os mundos vão (cada perfil ganha uma subpasta)'
+  $dest = Get-DestinoEscolhido
+  if ($dest -and $dest -ne '*original*') { $raiz = [IO.Path]::GetPathRoot($dest); if (Test-Path $raiz) { $dlg.SelectedPath = $raiz } }
+  if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
+    $Script:destinoOutro = $dlg.SelectedPath.TrimEnd('\')
+    $cbDestino.SelectedIndex = -1
+    Update-ListaDestinos
+    $cbDestino.SelectedIndex = [array]::IndexOf($Script:destinos, $Script:destinoOutro)
+  }
+})
+
+$btCopias.Add_Click({
+  $menuCop = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menuCop
+  foreach ($c in Get-CopiasAntigas) {
+    $quando = try { ([datetime]$c.quando).ToString('dd/MM HH:mm') } catch { '' }
+    $mi = New-Object Windows.Forms.ToolStripMenuItem("$($c.rotulo) · $(Format-Bytes $c.bytes) · $quando")
+    $antigoCap = [string]$c.antigo; $bytesCap = [long]$c.bytes; $rotCap = [string]$c.rotulo
+    $miAbrir = $mi.DropDownItems.Add('Abrir a pasta')
+    $miAbrir.Add_Click({ Start-Process explorer.exe $antigoCap }.GetNewClosure())
+    $miApagar = $mi.DropDownItems.Add("Apagar (libera $(Format-Bytes $bytesCap))")
+    $miApagar.Add_Click({
+      $msg = "Apagar a cópia antiga de $rotCap?`n`n$antigoCap`n`nFaça isso só depois de abrir o jogo e ver os mundos no lugar novo. Não dá para desfazer."
+      if ([Windows.Forms.MessageBox]::Show($form, $msg, 'Apagar cópia antiga', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+      $status.ForeColor = $cMuted; $status.Text = 'Apagando a cópia antiga...'; $form.Refresh(); $form.Cursor = 'WaitCursor'
+      try { $r = Remove-CopiaAntiga $Script:mc $cfg $antigoCap; $status.ForeColor = $cVerde; $status.Text = $r }
+      catch { $status.ForeColor = $cErro; $status.Text = $_.Exception.Message }
+      finally { $form.Cursor = 'Default' }
+      Update-ListaLocais
+    }.GetNewClosure())
+    Set-TemaMenu $mi.DropDown
+    [void]$menuCop.Items.Add($mi)
+  }
+  $menuCop.Show($btCopias, (New-Object Drawing.Point(0, -$menuCop.PreferredSize.Height)))
+})
+
+function Start-MoverSaves {
+  $p = $Script:planoSaves
+  if (-not $p -or -not $btMover.Enabled) { return }
+  $dest = Get-DestinoEscolhido
+  $lista = ($p.itens | ForEach-Object { "  - $($_.rotulo) ($(Format-Bytes $_.bytes))" }) -join "`n"
+  $para = $(if ($dest -eq '*original*') { 'de volta para a pasta de sempre' } else { "para $dest" })
+  $extra = @()
+  if ($Script:fecharJogo) { $extra += 'O jogo vai fechar (salvando os mundos) e abrir de novo no fim.' }
+  if ($Script:desligarSrv) { $extra += 'O servidor vai desligar (salvando o mundo) e ligar de novo no fim.' }
+  $msg = "Mover $para`:`n$lista`n`n" + $(if ($extra.Count) { ($extra -join "`n") + "`n`n" } else { '' }) + 'A pasta antiga fica guardada até você apagar.'
+  if ([Windows.Forms.MessageBox]::Show($form, $msg, 'Mover saves', 'OKCancel', 'Question') -ne 'OK') { return }
+
+  # Quem estava jogando volta a jogar no fim.
+  $Script:reabrir = -1
+  if ($Script:fecharJogo) {
+    $h = Get-JanelasJogadores
+    $Script:reabrir = $(if ($h[0] -ne [IntPtr]::Zero -and $h[1] -ne [IntPtr]::Zero) { 0 } elseif ($h[0] -ne [IntPtr]::Zero) { 1 } elseif ($h[1] -ne [IntPtr]::Zero) { 2 } else { 0 })
+  }
+
+  $t = [hashtable]::Synchronized(@{
+    fase = 'preparo'; texto = 'Preparando'; etapa = 0; etapaNome = ''; bytesFeitos = [long]0; bytesTotal = [long]0; inicioEtapa = ''
+    itens = $p.itens.Count; itemAtual = 0; rotuloItem = ''; arquivo = ''; cancelar = $false
+    fim = $false; resultado = $null; erro = $null; msg = $null; erroSrv = $null
+  })
+  $Script:tarefaMover = $t
+  $rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open()
+  $ps = [powershell]::Create(); $ps.Runspace = $rs
+  [void]$ps.AddScript({
+    param($raiz, $tarefa, $mc, $cfg, $ids, $destino, $fecharJogo, $desligarSrv)
+    . (Join-Path $raiz 'common.ps1')
+    if (Test-Path (Join-Path $raiz 'servidor.ps1')) { . (Join-Path $raiz 'servidor.ps1') }
+    . (Join-Path $raiz 'mover-saves.ps1')
+    $desliguei = $false
+    try {
+      if ($fecharJogo) {
+        $tarefa.fase = 'jogo'; $tarefa.texto = 'Fechando o jogo (ele salva os mundos antes)'
+        foreach ($w in Get-MinecraftAberto) { try { [void](Get-Process -Id $w.ProcessId -ErrorAction Stop).CloseMainWindow() } catch { } }
+        # Nunca força: fechar à força no meio do salvamento pode estragar o mundo.
+        $limite = (Get-Date).AddSeconds(120)
+        while (@(Get-MinecraftAberto).Count) {
+          if ($tarefa.cancelar) { throw 'Cancelado. Nada foi movido.' }
+          if ((Get-Date) -gt $limite) { throw 'O jogo não fechou em 2 minutos (talvez uma tela pedindo confirmação). Nada foi movido. Feche o jogo e tente de novo.' }
+          Start-Sleep -Milliseconds 800
+        }
+        Start-Sleep -Seconds 2
+      }
+      if ($desligarSrv) {
+        if ($tarefa.cancelar) { throw 'Cancelado. Nada foi movido.' }
+        $tarefa.fase = 'servidor'; $tarefa.texto = 'Desligando o servidor (ele salva o mundo antes)'
+        $desliguei = $true
+        [void](Stop-Servidor 90)
+      }
+      if ($tarefa.cancelar) { throw 'Cancelado. Nada foi movido.' }
+      $tarefa.fase = 'mover'
+      $tarefa.msg = Move-Saves $mc $cfg $ids $destino $tarefa
+    } catch {
+      $tarefa.erro = $_.Exception.Message
+    } finally {
+      if ($desliguei) {
+        $tarefa.fase = 'religar'; $tarefa.texto = 'Ligando o servidor de novo'
+        try { [void](Start-Servidor $mc) } catch { $tarefa.erroSrv = $_.Exception.Message }
+      }
+      $tarefa.fim = $true
+    }
+  }).AddArgument($PSScriptRoot).AddArgument($t).AddArgument($Script:mc).AddArgument($cfg).AddArgument([string[]]@($p.itens | ForEach-Object { $_.id })).AddArgument($dest).AddArgument($Script:fecharJogo).AddArgument($Script:desligarSrv)
+  $Script:moverPs = $ps
+  $Script:moverAsync = $ps.BeginInvoke()
+
+  $Script:moverInicio = Get-Date
+  $passos.Atual = 0; $passos.Falhou = $false; $passos.Concluido = $false; $passos.Invalidate()
+  $barra.Valor = 0; $barra.Texto = ''; $barra.Indeterminado = $true
+  $lblMovTitulo.ForeColor = $cTexto; $lblMovTitulo.Text = 'Preparando'
+  $lblMovRitmo.Text = ''; $lblMovArq.Text = ''
+  $lblMovRitmo.Visible = $true; $lblMovArq.Visible = $true; $confMov.Visible = $false
+  $btMovCancelar.Visible = $true; $btMovCancelar.Enabled = $true; $btMovOk.Visible = $false
+  $cardSav.Visible = $false; $cardMov.Visible = $true
+  $status.ForeColor = $cMuted; $status.Text = 'Movendo os saves. Não desligue o PC.'
+  $timerMover.Start()
+}
+$btMover.Add_Click({ Start-MoverSaves })
+$btMovCancelar.Add_Click({
+  if (-not (Test-MovendoNoPainel)) { return }
+  $Script:tarefaMover.cancelar = $true
+  $btMovCancelar.Enabled = $false; $btMovCancelar.Text = 'Cancelando...'
+})
+$btMovOk.Add_Click({
+  $cardMov.Visible = $false; $cardSav.Visible = $true
+  $btMovCancelar.Text = 'Cancelar'
+  Open-AbaSaves -Recarregar
+})
+
+function Update-AndamentoMover {
+  $t = $Script:tarefaMover; if (-not $t) { return }
+  if ($t.fase -eq 'mover' -and $t.etapa -gt 0) {
+    $passos.Atual = [int]$t.etapa; $passos.Invalidate()
+    $qual = $(if ($t.itens -gt 1) { " ($($t.itemAtual) de $($t.itens))" } else { '' })
+    $lblMovTitulo.Text = "$($t.etapaNome) · $($t.rotuloItem)$qual"
+    $tot = [long]$t.bytesTotal; $feito = [long]$t.bytesFeitos
+    if ($tot -gt 0) {
+      $barra.Indeterminado = $false; $barra.Valor = $feito / $tot
+      $barra.Texto = "$([int][Math]::Floor(100 * $feito / $tot))% · $(Format-Bytes $feito) de $(Format-Bytes $tot)"
+      $seg = 0; try { $seg = ((Get-Date) - [datetime]$t.inicioEtapa).TotalSeconds } catch { }
+      if ($seg -gt 1.5 -and $feito -gt 0) {
+        $ritmo = $feito / $seg; $falta = ($tot - $feito) / $ritmo
+        $txtFalta = $(if ($falta -lt 60) { 'menos de 1 min' } else { "cerca de $([int][Math]::Ceiling($falta / 60)) min" })
+        $lblMovRitmo.Text = "$(Format-Bytes ([long]$ritmo))/s · falta $txtFalta nesta etapa"
+      } else { $lblMovRitmo.Text = 'Medindo a velocidade...' }
+    } else {
+      $barra.Indeterminado = $true; $barra.Texto = ''; $lblMovRitmo.Text = ''
+    }
+    $lblMovArq.Text = [string]$t.arquivo
+    # Da troca em diante não tem mais o que cancelar: são segundos.
+    if ($t.etapa -ge 4) { $btMovCancelar.Enabled = $false }
+  } else {
+    $lblMovTitulo.Text = [string]$t.texto
+    $barra.Indeterminado = $true; $barra.Texto = ''
+    $lblMovRitmo.Text = $(if ($t.fase -eq 'jogo') { 'Se aparecer alguma pergunta no jogo, responda para ele fechar.' } else { '' })
+  }
+  if ($t.fim) { Complete-MoverSaves }
+}
+
+function Complete-MoverSaves {
+  $timerMover.Stop()
+  $t = $Script:tarefaMover
+  try { [void]$Script:moverPs.EndInvoke($Script:moverAsync) } catch { }
+  try { $Script:moverPs.Runspace.Dispose(); $Script:moverPs.Dispose() } catch { }
+  $r = $t.resultado
+  $ok = [bool]($r -and $r.ok -and -not $t.erro)
+  $cancelado = [bool]$t.cancelar -and -not $ok
+
+  $barra.Indeterminado = $false
+  $lblMovRitmo.Visible = $false; $lblMovArq.Visible = $false
+  $confMov.Limpar()
+  if ($ok) {
+    $passos.Concluido = $true; $barra.Valor = 1; $barra.Texto = 'Pronto'
+    $lblMovTitulo.ForeColor = $cVerde; $lblMovTitulo.Text = 'Saves movidos e conferidos'
+    foreach ($f in @($r.feitos)) { $confMov.Adicionar(0, "$($f.rotulo): $($f.arquivos) arquivos agora em $($f.agora)") }
+    $confMov.Adicionar(3, 'A pasta antiga ficou guardada. Apague em "Cópias antigas" depois de ver os mundos no jogo.')
+  } else {
+    $passos.Falhou = ($passos.Atual -gt 0); $barra.Texto = ''
+    $lblMovTitulo.ForeColor = $(if ($cancelado) { $cTexto } else { $cErro })
+    $lblMovTitulo.Text = $(if ($cancelado) { 'Mudança cancelada' } else { 'A mudança não deu certo' })
+    foreach ($f in @($r.feitos)) { $confMov.Adicionar(0, "$($f.rotulo) foi movido antes do problema e está em $($f.agora).") }
+    $erro = $(if ($cancelado) { 'Nada foi trocado no que faltava: os mundos continuam onde estavam.' } else { [string]$t.erro })
+    $confMov.Adicionar($(if ($cancelado) { 1 } else { 2 }), $erro)
+  }
+  if ($t.erroSrv) { $confMov.Adicionar(2, "O servidor não ligou de novo: $($t.erroSrv) Ligue pela Central.") }
+  elseif ($Script:desligarSrv) { $confMov.Adicionar(0, 'Servidor ligado de novo.') }
+  $confMov.Visible = $true
+  $btMovCancelar.Visible = $false; $btMovOk.Visible = $true
+  $Script:savesCarregado = $false
+
+  if ($Script:reabrir -ge 0) {
+    $qual = $Script:reabrir; $Script:reabrir = -1
+    Start-Jogador $qual -SemOcultar
+    $status.ForeColor = $(if ($ok) { $cVerde } else { $cMuted })
+    $status.Text = 'O jogo está abrindo de novo. Aperte F8 para mostrar ou ocultar este HUD.'
+  } else {
+    $status.ForeColor = $(if ($ok) { $cVerde } elseif ($cancelado) { $cMuted } else { $cErro })
+    $status.Text = $(if ($ok) { [string]$t.msg } elseif ($cancelado) { 'Cancelado. Os mundos continuam onde estavam.' } else { 'A mudança parou. Veja o motivo acima.' })
+  }
+}
+
+$timerMover = New-Object Windows.Forms.Timer; $timerMover.Interval = 300
+$timerMover.Add_Tick({ Update-AndamentoMover })
 
 # ---------- RODAPÉ FIXO ----------
-$status = New-Lbl $form '' 22 486 716 24 $fSub $cMuted
-$btPastaMc = New-Btn $form 'Pasta do Minecraft' 22 518 196 40 $false
-$btShaders = New-Btn $form 'Shaders' 226 518 130 40 $false
-$btSalvar  = New-Btn $form 'Salvar' 364 518 120 40 $false
-$btIniciar = New-Btn $form 'Iniciar 2 jogadores' 492 518 246 40 $true
+$status = New-Lbl $form '' $M 476 712 22 $fSub $cMuted
+$btPastaMc = New-Btn $form '' $M 508 $HB $HB $false 'pasta' 'Pasta do Minecraft'
+$btShaders = New-Btn $form '' ($M + $HB + 8) 508 $HB $HB $false 'sol' 'Shaders'
+$btSalvar  = New-Btn $form '' ($M + 2 * ($HB + 8)) 508 $HB $HB $false 'salvar' 'Salvar configurações'
+$btCentral = New-Btn $form 'Central' ($M + 3 * ($HB + 8)) 508 136 $HB $false 'servidor' "Servidor online e galeria de construções`nAbre no navegador"
+$btCentral.Visible = Test-Path (Join-Path $PSScriptRoot 'central.ps1') # só com o MCHostKit junto
+$btIniciar = New-Btn $form 'Iniciar 2 jogadores' 456 508 280 $HB $true 'play' 'Abre os dois jogadores do zero'
 $btIniciar.Font = $fBold
 
 # ---------- dados & eventos ----------
@@ -326,9 +733,9 @@ function Update-ListaMonitores {
 
 function Update-EstadoMonitores {
   $porMonitor = ($cbDiv.SelectedIndex -eq 2)
-  $lblMon1.Text = $(if ($porMonitor) { 'Monitor do Jogador 1' } else { 'Monitor da tela dividida' })
+  $lblMon1.Text = $(if ($porMonitor) { 'Monitor J1' } else { 'Monitor' })
   $cbMon2.Enabled = $porMonitor
-  $lblMon2.ForeColor = $(if ($porMonitor) { $cTexto } else { $cMuted })
+  $lblMon2.ForeColor = $(if ($porMonitor) { $cMuted } else { [KitTema]::Desativado })
   Update-DicaFps
 }
 
@@ -341,9 +748,9 @@ function Update-DicaFps {
   $h1 = Get-HzMonitor $mons[[Math]::Max($cbMon1.SelectedIndex, 0)].DeviceName
   if ($cbDiv.SelectedIndex -eq 2 -and $mons.Count -ge 2) {
     $h2 = Get-HzMonitor $mons[[Math]::Max($cbMon2.SelectedIndex, 0)].DeviceName
-    $lblFps.Text = "J1: $(& $txt $h1) | J2: $(& $txt $h2)"
+    $lblFps.Text = "J1 $(& $txt $h1) · J2 $(& $txt $h2)"
   } else {
-    $lblFps.Text = "$h1 Hz: $(& $txt $h1) por jogador"
+    $lblFps.Text = "$h1 Hz · $(& $txt $h1)"
   }
 }
 $cbDiv.Add_SelectedIndexChanged({ Update-EstadoMonitores })
@@ -434,7 +841,7 @@ function Test-AtualizacaoRelease([switch]$Manual) {
   if ($rel.Disponivel) {
     $Script:releaseNova = $rel
     $btUpdateTopo.Text = "Atualizar para $($rel.Tag)"
-    $btUpdateTopo.Visible = $true
+    $btUpdateTopo.Visible = $true; $lblAtalho.Visible = $false
     $status.ForeColor = $cVerde; $status.Text = "Nova versão disponível: $($rel.Tag)."
     Invoke-AplicarRelease $rel
   } elseif ($Manual) {
@@ -517,20 +924,37 @@ $btAtualizar.Add_Click({
 })
 $btJanelas.Add_Click({ $r = Set-JanelasLadoALado -Forcar; if ($r) { $status.ForeColor = $cMuted; $status.Text = $r } })
 $btSalvar.Add_Click({ [void](Save-PainelConfig) })
-$btIniciar.Add_Click({
+# Central: site local com o servidor e a galeria. Se já estiver aberta, só abre o navegador.
+function Open-Central {
+  $status.ForeColor = $cMuted
+  $status.Text = 'Abrindo a Central no navegador...'
+  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\central.ps1`" -Abrir"
+}
+$btCentral.Add_Click({ Open-Central })
+# 0 = os dois jogadores do zero; 1 ou 2 = só esse jogador, sem fechar o outro (se já estiver aberto, só traz para frente).
+# -SemOcultar: o HUD continua na tela (usado no fim da mudança de saves, para mostrar o resultado).
+function Start-Jogador([int]$qual, [switch]$SemOcultar) {
+  if ((Test-MovendoNoPainel) -or (Test-MoverEmAndamento)) { $status.ForeColor = $cErro; $status.Text = 'Os saves estão sendo movidos. Espere terminar para abrir o jogo.'; return }
   if (-not (Save-PainelConfig)) { return }
   $Script:jogoIniciado = $true
   $Script:semJogoTicks = 0
-  $status.ForeColor = $cMuted; $status.Text = 'Jogos iniciados. Aperte F8 para abrir/ocultar este HUD.'
-  $form.Hide()
-  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\jogar.ps1`""
-})
+  $status.ForeColor = $cMuted
+  $status.Text = $(if ($qual -eq 0) { 'Jogos iniciados. Aperte F8 para abrir/ocultar este HUD.' } else { "Abrindo o Jogador $qual. Aperte F8 para abrir/ocultar este HUD." })
+  if (-not $SemOcultar) { $form.Hide() }
+  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\jogar.ps1`" -Jogador $qual"
+}
+$btIniciar.Add_Click({ Start-Jogador 0 })
 
 Update-GaleriaPerfis
 Update-ListaControles
 Update-ListaMonitores
-Set-Aba ([Math]::Min([Math]::Max($AbaInicial, 0), 2))
-$status.Text = "$($cfg.perfis.Count) perfil(is) | $($Script:controles.Count) controle(s) | $($cfg.versao)"
+$nP = @($cfg.perfis).Count; $nC = @($Script:controles).Count
+$status.Text = "$nP $(if ($nP -eq 1) { 'perfil' } else { 'perfis' }) · $nC $(if ($nC -eq 1) { 'controle' } else { 'controles' }) · $($cfg.versao)"
+# PC desligou no meio de uma troca de pasta: desfaz antes de qualquer coisa (só se ninguém estiver movendo agora).
+if (-not (Test-MoverEmAndamento)) {
+  try { $rep = Repair-MoverInterrompido; if ($rep) { $status.ForeColor = $cVerde; $status.Text = $rep } } catch { }
+}
+Set-Aba ([Math]::Min([Math]::Max($AbaInicial, 0), 3))
 
 $Script:jogoIniciado = [bool]$SegundoPlano
 $Script:semJogoTicks = 0
@@ -538,7 +962,8 @@ $timer = New-Object Windows.Forms.Timer; $timer.Interval = 2000
 $timer.Add_Tick({
   $r = Set-JanelasLadoALado
   if ($r -and $r -like 'Janelas organizadas*') { $status.Text = $r }
-  if ($Script:jogoIniciado -and -not $form.Visible) {
+  # Durante a mudança de saves o jogo fica fechado de propósito: o HUD não pode sair sozinho.
+  if ($Script:jogoIniciado -and -not $form.Visible -and -not (Test-MovendoNoPainel)) {
     $rodando = @(Get-Process javaw, java -ErrorAction SilentlyContinue)
     if ($rodando.Count -gt 0) { $Script:semJogoTicks = 0 }
     else {
@@ -572,7 +997,14 @@ $tray.Visible = $true
 $menu = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menu
 $miToggle = $menu.Items.Add('Abrir / Ocultar (F8)')
 $miIniciar = $menu.Items.Add('Iniciar 2 jogadores')
+$miJ1 = $menu.Items.Add('Abrir só o Jogador 1')
+$miJ2 = $menu.Items.Add('Abrir só o Jogador 2')
+$miCentral = $menu.Items.Add('Central (servidor e galeria)')
 $miSair = $menu.Items.Add('Sair')
+$miCentral.Visible = $btCentral.Visible
+$miCentral.Add_Click({ Open-Central })
+$miJ1.Add_Click({ Start-Jogador 1 })
+$miJ2.Add_Click({ Start-Jogador 2 })
 $tray.ContextMenuStrip = $menu
 
 function Switch-Painel {
@@ -587,6 +1019,12 @@ $miSair.Add_Click({ $Script:sairDeVerdade = $true; $form.Close() })
 
 $form.Add_FormClosing({
   param($s, $e)
+  if (Test-MovendoNoPainel) {
+    $e.Cancel = $true; $Script:sairDeVerdade = $false
+    $form.Show(); Set-Aba 3
+    $status.ForeColor = $cErro; $status.Text = 'Espere a mudança de saves terminar (ou cancele) antes de fechar.'
+    return
+  }
   if (-not $Script:sairDeVerdade -and $e.CloseReason -eq 'UserClosing') {
     $jogoAberto = (@(Get-JanelasMinecraft).Count -gt 0)
     if ($jogoAberto) {

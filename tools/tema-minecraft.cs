@@ -130,9 +130,93 @@ public static class KitTema {
   }
 }
 
-// ---------- Rótulo com fonte e sombra do jogo ----------
+// ---------- Ícones em pixel art (grade do jogo: 1 célula = 1 "pixel" = KitTema.P) ----------
+// '#' = cor do texto, 'o' = meio-tom da mesma cor, '.' = vazio. Sombra igual à do texto.
+public static class KitIcone {
+  static readonly Dictionary<string, string[]> mapas = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase) {
+    { "play", new string[] { "#.....", "##....", "###...", "####..", "####..", "###...", "##....", "#....." } },
+    { "pasta", new string[] { "###.....", "#oo#....", "#oo#####", "#oooooo#", "#oooooo#", "#oooooo#", "########" } },
+    { "salvar", new string[] { "#######.", "#.####.#", "#.####.#", "#......#", "#.####.#", "#.#oo#.#", "########" } },
+    { "sol", new string[] { "....#....", ".#.....#.", "...###...", "..#####..", "#.#####.#", "..#####..", "...###...", ".#.....#.", "....#...." } },
+    { "atualizar", new string[] { "..####..", ".#....##", "#....###", "#.......", ".......#", "###....#", "##....#.", "..####.." } },
+    { "janelas", new string[] { "########", "#oo##oo#", "#oo##oo#", "#oo##oo#", "#oo##oo#", "########" } },
+    { "controle", new string[] { ".########.", "##.####o##", "#...##o.o#", "##.####o##", "###....###", "##......##" } },
+    { "teclado", new string[] { "##########", "#o#o#o#o##", "##o#o#o#o#", "#o######o#", "##########" } },
+    { "perfil", new string[] { "########", "#oooooo#", "#o#oo#o#", "#oooooo#", "#oo##oo#", "#oooooo#", "########" } },
+    { "mais", new string[] { "..##..", "..##..", "######", "######", "..##..", "..##.." } },
+    { "lixeira", new string[] { "..####..", "########", "........", ".#o##o#.", ".#o##o#.", ".#o##o#.", "..####.." } },
+    { "baixar", new string[] { "...##...", "...##...", "...##...", ".######.", "..####..", "...##...", "........", "########" } },
+    { "monitor", new string[] { "########", "#oooooo#", "#oooooo#", "#oooooo#", "########", "...##...", ".######." } },
+    { "raio", new string[] { "..###", ".###.", ".##..", "#####", "..##.", ".##..", ".#..." } },
+    { "bloco", new string[] { "########", "########", "#o#oo#o#", "#oooooo#", "#oooooo#", "#oooooo#", "########" } },
+    { "disco", new string[] { "########", "#oooooo#", "#oooooo#", "########", "#oooo#.#", "########" } },
+    { "servidor", new string[] { "########", "#oooo#.#", "########", "#oooo#.#", "########", "#oooo#.#", "########" } },
+    { "engrenagem", new string[] { "...##...", ".#.##.#.", "..####..", "###..###", "###..###", "..####..", ".#.##.#.", "...##..." } }
+  };
+
+  public static bool Existe(string nome) { return nome != null && mapas.ContainsKey(nome); }
+  public static Size Tamanho(string nome, int esc) {
+    string[] m; if (nome == null || !mapas.TryGetValue(nome, out m)) return Size.Empty;
+    return new Size(m[0].Length * esc, m.Length * esc);
+  }
+  static Color Meio(Color c) { return Color.FromArgb(c.A, c.R * 55 / 100, c.G * 55 / 100, c.B * 55 / 100); }
+  static void Pintar(Graphics g, string[] m, int x, int y, int esc, Color cheio, Color meio) {
+    using (var bc = new SolidBrush(cheio)) using (var bm = new SolidBrush(meio))
+      for (int l = 0; l < m.Length; l++)
+        for (int k = 0; k < m[l].Length; k++) {
+          char ch = m[l][k];
+          if (ch == '#') g.FillRectangle(bc, x + k * esc, y + l * esc, esc, esc);
+          else if (ch == 'o') g.FillRectangle(bm, x + k * esc, y + l * esc, esc, esc);
+        }
+  }
+  public static void Desenhar(Graphics g, string nome, int x, int y, int esc, Color cor, bool sombra) {
+    string[] m; if (nome == null || !mapas.TryGetValue(nome, out m)) return;
+    if (sombra) { Color s = KitTema.Sombra(cor); Pintar(g, m, x + esc / 2 + 1, y + esc / 2 + 1, esc, s, s); }
+    Pintar(g, m, x, y, esc, cor, Meio(cor));
+  }
+}
+
+// ---------- Dica flutuante no estilo do tooltip do jogo (fundo roxo-escuro, borda roxa) ----------
+public class KitDica : ToolTip {
+  public Font Fonte;
+  public KitDica() {
+    OwnerDraw = true; InitialDelay = 350; ReshowDelay = 80; AutoPopDelay = 20000; UseAnimation = false; UseFading = false;
+    Popup += AoAbrir; Draw += AoDesenhar;
+  }
+  Font F { get { if (Fonte == null) Fonte = KitTema.Fonte(13); return Fonte; } }
+  void AoAbrir(object s, PopupEventArgs e) {
+    string txt = GetToolTip(e.AssociatedControl);
+    using (var bmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(bmp)) {
+      var m = g.MeasureString(txt ?? "", F);
+      e.ToolTipSize = new Size((int)Math.Ceiling(m.Width) + 22, (int)Math.Ceiling(m.Height) + 14);
+    }
+  }
+  void AoDesenhar(object s, DrawToolTipEventArgs e) {
+    var g = e.Graphics; var r = e.Bounds; int p = KitTema.P;
+    using (var b = new SolidBrush(Color.FromArgb(16, 0, 16))) g.FillRectangle(b, r);
+    using (var lg = new LinearGradientBrush(new Rectangle(0, 0, r.Width, r.Height), Color.FromArgb(48, 0, 120), Color.FromArgb(30, 0, 62), LinearGradientMode.Vertical)) {
+      g.FillRectangle(lg, p, p, r.Width - 2 * p, p);
+      g.FillRectangle(lg, p, r.Height - 2 * p, r.Width - 2 * p, p);
+      g.FillRectangle(lg, p, p, p, r.Height - 2 * p);
+      g.FillRectangle(lg, r.Width - 2 * p, p, p, r.Height - 2 * p);
+    }
+    KitTema.Escrever(g, e.ToolTipText, F, Color.White, new RectangleF(11, 0, r.Width - 14, r.Height), StringAlignment.Near, true);
+  }
+}
+
+// ---------- Divisor afundado (separa grupos dentro de um cartão) ----------
+public class KitDivisor : Control {
+  public KitDivisor() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); Height = 2 * KitTema.P; }
+  protected override void OnPaint(PaintEventArgs e) {
+    using (var a = new SolidBrush(Color.FromArgb(18, 18, 20))) e.Graphics.FillRectangle(a, 0, 0, Width, KitTema.P);
+    using (var b = new SolidBrush(Color.FromArgb(48, 48, 54))) e.Graphics.FillRectangle(b, 0, KitTema.P, Width, KitTema.P);
+  }
+}
+
+// ---------- Rótulo com fonte e sombra do jogo (ícone opcional à esquerda) ----------
 public class KitRotulo : Label {
   public bool Sombra = true;
+  public string Icone;
   public KitRotulo() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
   protected override void OnPaint(PaintEventArgs e) {
     Color bg = BackColor.A == 0 && Parent != null ? Parent.BackColor : BackColor;
@@ -140,7 +224,14 @@ public class KitRotulo : Label {
     var h = StringAlignment.Near;
     if (TextAlign == ContentAlignment.MiddleCenter || TextAlign == ContentAlignment.TopCenter || TextAlign == ContentAlignment.BottomCenter) h = StringAlignment.Center;
     if (TextAlign == ContentAlignment.MiddleRight || TextAlign == ContentAlignment.TopRight || TextAlign == ContentAlignment.BottomRight) h = StringAlignment.Far;
-    KitTema.Escrever(e.Graphics, Text, Font, Enabled ? ForeColor : KitTema.Desativado, new RectangleF(0, 0, Width - 1, Height), h, Sombra);
+    Color cor = Enabled ? ForeColor : KitTema.Desativado;
+    int x = 0;
+    if (KitIcone.Existe(Icone)) {
+      var ti = KitIcone.Tamanho(Icone, KitTema.P);
+      KitIcone.Desenhar(e.Graphics, Icone, 0, (Height - ti.Height) / 2, KitTema.P, cor, Sombra);
+      x = ti.Width + 8;
+    }
+    KitTema.Escrever(e.Graphics, Text, Font, cor, new RectangleF(x, 0, Width - 1 - x, Height), h, Sombra);
   }
 }
 
@@ -149,6 +240,8 @@ public class KitBotao : Button {
   public bool Verde;
   // Aba selecionada: fica verde e não reage como botão comum.
   public bool Selecionado;
+  // Nome de um ícone de KitIcone (opcional). Sem texto, o botão fica só com o ícone.
+  public string Icone;
   // Só para gerar imagens de conferência dos estados.
   public bool ForcarHover, ForcarPressionado, ForcarFoco;
   bool hover, pressionado, teclado;
@@ -179,6 +272,19 @@ public class KitBotao : Button {
     KitTema.Botao(g, ClientRectangle, st, Verde || Selecionado);
     Color tc = !Enabled ? KitTema.Apagado : (st == KitTema.Estado.Hover || st == KitTema.Estado.Pressionado) && !Selecionado ? KitTema.TextoHover : KitTema.Texto;
     int dy = st == KitTema.Estado.Pressionado ? 1 : 0;
+    if (KitIcone.Existe(Icone)) {
+      // Ícone sozinho no centro, ou ícone + texto centralizados juntos.
+      var ti = KitIcone.Tamanho(Icone, KitTema.P);
+      int iy = (Height - ti.Height) / 2 + dy - 1;
+      if (string.IsNullOrEmpty(Text)) { KitIcone.Desenhar(g, Icone, (Width - ti.Width) / 2, iy, KitTema.P, tc, true); return; }
+      float tw;
+      using (var sf = new StringFormat(StringFormat.GenericTypographic)) tw = g.MeasureString(Text, Font, 2000, sf).Width;
+      int gap = 10, total = ti.Width + gap + (int)Math.Ceiling(tw);
+      int x0 = Math.Max(8, (Width - total) / 2);
+      KitIcone.Desenhar(g, Icone, x0, iy, KitTema.P, tc, true);
+      KitTema.Escrever(g, Text, Font, tc, new RectangleF(x0 + ti.Width + gap - 2, dy, Width - (x0 + ti.Width + gap - 2) - 4, Height - 1), StringAlignment.Near, true);
+      return;
+    }
     KitTema.Escrever(g, Text, Font, tc, new RectangleF(6, dy, Width - 12, Height - 1), StringAlignment.Center, true);
   }
 }
@@ -502,5 +608,180 @@ public class KitSkinView : Control {
     } else {
       KitTema.Escrever(g, string.IsNullOrEmpty(nome) ? "" : "sem skin", Font, KitTema.Apagado, new RectangleF(0, 0, Width, Height), StringAlignment.Center, true);
     }
+  }
+}
+
+// ---------- Lista com caixas de marcar (aba Saves) ----------
+// Cada linha: caixa, título, tamanho à direita e uma segunda linha apagada (etiqueta verde opcional + caminho).
+public class KitItemMarcar {
+  public string Id, Texto, Detalhe, Sub, Etiqueta;
+  public bool Marcado;
+  public override string ToString() { return Texto ?? ""; }
+}
+
+public class KitListaMarcar : ListBox {
+  public Font FonteSub;
+  public event EventHandler MarcadosMudaram;
+  int hoverIdx = -1;
+  public KitListaMarcar() {
+    DrawMode = DrawMode.OwnerDrawFixed; BorderStyle = BorderStyle.None; ItemHeight = 50; IntegralHeight = false;
+    BackColor = Color.FromArgb(16, 16, 18); ForeColor = Color.White; Cursor = Cursors.Hand;
+    SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+  }
+  void Alternar(int i) {
+    if (!Enabled || i < 0 || i >= Items.Count) return;
+    var it = Items[i] as KitItemMarcar; if (it == null) return;
+    it.Marcado = !it.Marcado; Invalidate();
+    if (MarcadosMudaram != null) MarcadosMudaram(this, EventArgs.Empty);
+  }
+  protected override void OnMouseMove(MouseEventArgs e) {
+    int i = IndexFromPoint(e.Location);
+    if (i != hoverIdx) { hoverIdx = i; Invalidate(); }
+    base.OnMouseMove(e);
+  }
+  protected override void OnMouseLeave(EventArgs e) { hoverIdx = -1; Invalidate(); base.OnMouseLeave(e); }
+  protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) Alternar(IndexFromPoint(e.Location)); }
+  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space) { Alternar(SelectedIndex); e.Handled = true; } base.OnKeyDown(e); }
+  protected override void OnKeyPress(KeyPressEventArgs e) { if (e.KeyChar == ' ') e.Handled = true; base.OnKeyPress(e); }
+  protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+  protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+  protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+  protected override void OnDrawItem(DrawItemEventArgs e) {
+    var g = e.Graphics; var b = e.Bounds;
+    using (var fb = new SolidBrush(BackColor)) g.FillRectangle(fb, b);
+    if (e.Index < 0 || e.Index >= Items.Count) return;
+    var it = Items[e.Index] as KitItemMarcar; if (it == null) return;
+    bool hov = Enabled && e.Index == hoverIdx, foco = Enabled && Focused && e.Index == SelectedIndex, ativo = hov || foco;
+    if (hov) using (var c = new SolidBrush(Color.FromArgb(40, 40, 44))) g.FillRectangle(c, b.X + 2, b.Y + 1, b.Width - 4, b.Height - 2);
+    if (foco) using (var p = new Pen(Color.White, KitTema.P)) { p.Alignment = PenAlignment.Inset; g.DrawRectangle(p, b.X + 2, b.Y + 1, b.Width - 5, b.Height - 3); }
+
+    var box = new Rectangle(b.X + 12, b.Y + 6, 20, 20);
+    if (!Enabled) KitTema.Botao(g, box, KitTema.Estado.Desativado, false);
+    else KitTema.Bloco(g, box, ativo ? Color.White : Color.Black, Color.FromArgb(52, 52, 52), Color.FromArgb(30, 30, 30), Color.FromArgb(84, 84, 84));
+    if (it.Marcado) KitTema.Check(g, box.X + 3, box.Y + 5, !Enabled ? KitTema.Apagado : ativo ? KitTema.TextoHover : Color.White);
+
+    int x = box.Right + 12, dir = b.Right - 12;
+    Color tc = !Enabled ? KitTema.Desativado : ativo ? KitTema.TextoHover : it.Marcado ? KitTema.Texto : KitTema.Apagado;
+    float wDet = 0;
+    if (!string.IsNullOrEmpty(it.Detalhe)) {
+      wDet = g.MeasureString(it.Detalhe, Font).Width;
+      KitTema.Escrever(g, it.Detalhe, Font, tc, new RectangleF(dir - wDet - 4, b.Y + 4, wDet + 4, 24), StringAlignment.Far, true);
+    }
+    KitTema.Escrever(g, it.Texto, Font, tc, new RectangleF(x, b.Y + 4, Math.Max(10, dir - wDet - 12 - x), 24), StringAlignment.Near, true);
+
+    Font fs = FonteSub ?? Font; float y2 = b.Y + 26; float x2 = x;
+    if (!string.IsNullOrEmpty(it.Etiqueta)) {
+      float we = g.MeasureString(it.Etiqueta, fs).Width;
+      KitTema.Escrever(g, it.Etiqueta, fs, Enabled ? Color.FromArgb(85, 255, 85) : KitTema.Desativado, new RectangleF(x2, y2, we + 4, 20), StringAlignment.Near, true);
+      x2 += we + 6;
+    }
+    if (!string.IsNullOrEmpty(it.Sub))
+      KitTema.Escrever(g, it.Sub, fs, Enabled ? KitTema.Apagado : KitTema.Desativado, new RectangleF(x2, y2, Math.Max(10, dir - x2), 20), StringAlignment.Near, true);
+  }
+}
+
+// ---------- Lista de conferência: ícone de estado + texto que quebra linha ----------
+// Estados: 0 = certo, 1 = atenção, 2 = problema, 3 = texto sem ícone.
+public class KitConferencia : Control {
+  readonly List<int> estados = new List<int>();
+  readonly List<string> textos = new List<string>();
+  public KitConferencia() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+  public void Limpar() { estados.Clear(); textos.Clear(); Invalidate(); }
+  public void Adicionar(int estado, string texto) { estados.Add(estado); textos.Add(texto ?? ""); Invalidate(); }
+  public string TextoCompleto() { return string.Join("\n", textos.ToArray()); }
+
+  public static void Icone(Graphics g, int x, int y, int estado) {
+    Color fundo = estado == 0 ? KitTema.Verde : estado == 1 ? Color.FromArgb(160, 138, 32) : Color.FromArgb(139, 42, 42);
+    using (var bk = new SolidBrush(Color.Black)) g.FillRectangle(bk, x, y, 18, 18);
+    using (var bf = new SolidBrush(fundo)) g.FillRectangle(bf, x + 2, y + 2, 14, 14);
+    if (estado == 0) { KitTema.Check(g, x + 2, y + 3, Color.White); return; }
+    using (var bm = new SolidBrush(estado == 1 ? Color.Black : Color.White)) { g.FillRectangle(bm, x + 8, y + 4, 2, 6); g.FillRectangle(bm, x + 8, y + 12, 2, 2); }
+  }
+
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics;
+    g.Clear(Parent != null ? Parent.BackColor : KitTema.Card);
+    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+    float d = Math.Max(1f, (float)Math.Round(Font.Size / 9f));
+    int y = 0;
+    using (var sf = new StringFormat()) {
+      sf.Trimming = StringTrimming.EllipsisWord; sf.HotkeyPrefix = HotkeyPrefix.None;
+      for (int i = 0; i < textos.Count; i++) {
+        int x = estados[i] == 3 ? 0 : 28;
+        int w = Math.Max(10, Width - x - 2);
+        int h = (int)Math.Ceiling(g.MeasureString(textos[i], Font, w, sf).Height);
+        if (y + h > Height) { h = (Height - y) / Font.Height * Font.Height; if (h < Font.Height) break; }
+        if (estados[i] != 3) Icone(g, 0, y + Math.Max(0, (Font.Height - 18) / 2), estados[i]);
+        Color c = estados[i] == 2 ? Color.FromArgb(255, 176, 176) : estados[i] == 1 ? KitTema.TextoHover : estados[i] == 0 ? Color.FromArgb(221, 221, 221) : KitTema.Apagado;
+        using (var bs = new SolidBrush(KitTema.Sombra(c))) g.DrawString(textos[i], Font, bs, new RectangleF(x + d, y + d, w, h), sf);
+        using (var bc = new SolidBrush(c)) g.DrawString(textos[i], Font, bc, new RectangleF(x, y, w, h), sf);
+        y += h + 8;
+      }
+    }
+  }
+}
+
+// ---------- Etapas de uma tarefa longa (feita, agora, com erro, por vir) ----------
+public class KitPassos : Control {
+  public string[] Nomes = new string[0];
+  public int Atual;        // 1..n (0 = nenhuma ainda)
+  public bool Falhou, Concluido;
+  public KitPassos() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics;
+    g.Clear(Parent != null ? Parent.BackColor : KitTema.Card);
+    int n = Nomes.Length; if (n == 0) return;
+    int gap = 8; float w = (Width - gap * (n - 1)) / (float)n;
+    for (int i = 0; i < n; i++) {
+      var r = new Rectangle((int)Math.Round(i * (w + gap)), 0, (int)Math.Floor(w), Height);
+      int num = i + 1;
+      bool feito = Concluido || num < Atual, agora = !Concluido && num == Atual;
+      Color txt;
+      if (feito) { KitTema.Bloco(g, r, Color.Black, KitTema.Verde, Color.FromArgb(100, 178, 82), Color.FromArgb(32, 80, 28)); txt = Color.White; }
+      else if (agora && Falhou) { KitTema.Bloco(g, r, Color.FromArgb(255, 85, 85), Color.FromArgb(72, 26, 26), Color.FromArgb(92, 36, 36), Color.FromArgb(52, 18, 18)); txt = Color.FromArgb(255, 176, 176); }
+      else if (agora) { KitTema.Bloco(g, r, KitTema.TextoHover, Color.FromArgb(48, 46, 30), Color.FromArgb(64, 62, 42), Color.FromArgb(34, 32, 22)); txt = KitTema.TextoHover; }
+      else { KitTema.Afundado(g, r, Color.FromArgb(16, 16, 18)); txt = Color.FromArgb(150, 150, 150); }
+      int x = r.X + 10;
+      if (feito) { KitTema.Check(g, x, r.Y + (r.Height - 12) / 2, Color.White); x += 20; }
+      else { KitTema.Escrever(g, num.ToString(), Font, txt, new RectangleF(x, r.Y, 16, r.Height), StringAlignment.Near, true); x += 16; }
+      KitTema.Escrever(g, Nomes[i], Font, txt, new RectangleF(x, r.Y, r.Right - x - 4, r.Height), StringAlignment.Near, true);
+    }
+  }
+}
+
+// ---------- Barra de progresso afundada com preenchimento verde em relevo ----------
+public class KitBarra : Control {
+  double valor; bool indet; int fase;
+  readonly System.Windows.Forms.Timer anim = new System.Windows.Forms.Timer();
+  public string Texto;
+  public KitBarra() {
+    SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    anim.Interval = 40; anim.Tick += delegate { fase = (fase + 12) % 1000; Invalidate(); };
+  }
+  public double Valor { get { return valor; } set { valor = Math.Max(0, Math.Min(1, value)); Invalidate(); } }
+  public bool Indeterminado { get { return indet; } set { indet = value; anim.Enabled = indet && Visible; Invalidate(); } }
+  protected override void OnVisibleChanged(EventArgs e) { anim.Enabled = indet && Visible; base.OnVisibleChanged(e); }
+  protected override void Dispose(bool disposing) { if (disposing) anim.Dispose(); base.Dispose(disposing); }
+  static void Preencher(Graphics g, Rectangle r) {
+    if (r.Width <= 0) return;
+    int p = KitTema.P;
+    using (var b = new SolidBrush(Color.FromArgb(74, 154, 64))) g.FillRectangle(b, r);
+    using (var b = new SolidBrush(Color.FromArgb(118, 200, 96))) g.FillRectangle(b, r.X, r.Y, r.Width, p);
+    using (var b = new SolidBrush(Color.FromArgb(40, 96, 34))) g.FillRectangle(b, r.X, r.Bottom - p, r.Width, p);
+  }
+  protected override void OnPaint(PaintEventArgs e) {
+    var g = e.Graphics; int p = KitTema.P;
+    KitTema.Afundado(g, ClientRectangle, Color.Black);
+    var dentro = new Rectangle(2 * p, 2 * p, Width - 4 * p, Height - 4 * p);
+    if (indet) {
+      int seg = dentro.Width * 3 / 10;
+      int x = dentro.X - seg + (int)((long)(dentro.Width + seg) * fase / 1000);
+      var r = Rectangle.Intersect(dentro, new Rectangle(x, dentro.Y, seg, dentro.Height));
+      Preencher(g, r);
+    } else {
+      Preencher(g, new Rectangle(dentro.X, dentro.Y, (int)Math.Round(dentro.Width * valor), dentro.Height));
+    }
+    KitTema.Escrever(g, Texto, Font, Color.White, new RectangleF(0, 0, Width, Height), StringAlignment.Center, true);
   }
 }
