@@ -34,7 +34,12 @@ public static class KitHotkey {
   // porque sem ícone na barra de tarefas o WinForms a deixa "com dono", e janela com dono oculta não recebe broadcast.
   public static void PedirMostrar(int aba) {
     AllowSetForegroundWindow(-1);
-    PostMessage((IntPtr)0xFFFF, MsgMostrar, (IntPtr)aba, IntPtr.Zero);
+    EnumWindows((h, l) => {
+      StringBuilder t = new StringBuilder(64), c = new StringBuilder(128);
+      GetWindowText(h, t, 64); GetClassName(h, c, 128);
+      if (t.ToString() == "MC SplitKit" && c.ToString().StartsWith("WindowsForms")) PostMessage(h, MsgMostrar, (IntPtr)aba, IntPtr.Zero);
+      return true;
+    }, IntPtr.Zero);
   }
 }
 public class KitForm : Form {
@@ -42,11 +47,6 @@ public class KitForm : Form {
   public event Action<int> MostrarPedido;
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  // Moldura imersiva: barra de título escura com a mesma cor do fundo do painel (Windows 10/11).
-  public System.Drawing.Color CorMoldura = System.Drawing.Color.FromArgb(62, 66, 77);
-  static int Cor(System.Drawing.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
-  void AplicarMoldura() {
-    if (!IsHandleCreated) return;
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -67,6 +67,11 @@ public class KitForm : Form {
     BringWindowToTop(Handle); SetForegroundWindow(Handle); Activate();
     if (ligou) AttachThreadInput(eu, outro, false);
   }
+  // Moldura imersiva: barra de título escura com a mesma cor do fundo do painel (Windows 10/11).
+  public System.Drawing.Color CorMoldura = System.Drawing.Color.FromArgb(62, 66, 77);
+  static int Cor(System.Drawing.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
+  void AplicarMoldura() {
+    if (!IsHandleCreated) return;
     int um = 1;
     if (DwmSetWindowAttribute(Handle, 20, ref um, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref um, 4);
     int titulo = Cor(BackColor), texto = Cor(ForeColor), borda = Cor(CorMoldura);
@@ -196,10 +201,13 @@ function New-Card($pai, $x, $y, $w, $h) {
 # ---------- cabeçalho + abas ----------
 $lblTitulo = New-Lbl $form 'MC SplitKit' $M 16 156 30 $fTitulo $cTexto
 $lblVersao = New-Lbl $form "v$Script:KitVersao" 184 20 120 26 $fSub $cMuted
-$lblAtalho = New-Lbl $form 'F8 mostra/oculta' 436 16 300 30 $fSub $cMuted
+$lblAtalho = New-Lbl $form 'F8 mostra/oculta' 344 16 300 30 $fSub $cMuted
 $lblAtalho.TextAlign = 'MiddleRight'
 Set-Dica $lblAtalho 'F8 abre ou oculta este HUD por cima do jogo'
-$btUpdateTopo = New-Btn $form 'Atualizar' 516 12 220 38 $true 'baixar'
+# Troca de idioma: o botão mostra o idioma de destino; a dica fica no próprio idioma de destino.
+$Script:idiomaOutro = $(if ([KitTema]::Idioma -eq 'en') { 'pt' } else { 'en' })
+$btIdioma = New-Btn $form $(if ($Script:idiomaOutro -eq 'en') { 'EN' } else { 'PT' }) 652 12 84 38 $false 'globo' $(if ($Script:idiomaOutro -eq 'en') { 'Switch to English' } else { 'Mudar para português' })
+$btUpdateTopo = New-Btn $form 'Atualizar' 424 12 220 38 $true 'baixar'
 $btUpdateTopo.Visible = $false
 
 $tabBtns = @()
@@ -511,7 +519,7 @@ $lbLocais.add_MarcadosMudaram({ Update-PlanoSaves })
 $cbDestino.Add_SelectedIndexChanged({ if ($Script:savesCarregado) { Update-PlanoSaves } })
 $btDestino.Add_Click({
   $dlg = New-Object Windows.Forms.FolderBrowserDialog
-  $dlg.Description = 'Escolha a pasta para onde os mundos vão (cada perfil ganha uma subpasta)'
+  $dlg.Description = (T 'Escolha a pasta para onde os mundos vão (cada perfil ganha uma subpasta)')
   $dest = Get-DestinoEscolhido
   if ($dest -and $dest -ne '*original*') { $raiz = [IO.Path]::GetPathRoot($dest); if (Test-Path $raiz) { $dlg.SelectedPath = $raiz } }
   if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
@@ -533,7 +541,7 @@ $btCopias.Add_Click({
     $miApagar = $mi.DropDownItems.Add("Apagar (libera $(Format-Bytes $bytesCap))")
     $miApagar.Add_Click({
       $msg = "Apagar a cópia antiga de $rotCap?`n`n$antigoCap`n`nFaça isso só depois de abrir o jogo e ver os mundos no lugar novo. Não dá para desfazer."
-      if ([Windows.Forms.MessageBox]::Show($form, $msg, 'Apagar cópia antiga', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+      if ([Windows.Forms.MessageBox]::Show($form, (T $msg), (T 'Apagar cópia antiga'), 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
       $status.ForeColor = $cMuted; $status.Text = 'Apagando a cópia antiga...'; $form.Refresh(); $form.Cursor = 'WaitCursor'
       try { $r = Remove-CopiaAntiga $Script:mc $cfg $antigoCap; $status.ForeColor = $cVerde; $status.Text = $r }
       catch { $status.ForeColor = $cErro; $status.Text = $_.Exception.Message }
@@ -556,7 +564,7 @@ function Start-MoverSaves {
   if ($Script:fecharJogo) { $extra += 'O jogo vai fechar (salvando os mundos) e abrir de novo no fim.' }
   if ($Script:desligarSrv) { $extra += 'O servidor vai desligar (salvando o mundo) e ligar de novo no fim.' }
   $msg = "Mover $para`:`n$lista`n`n" + $(if ($extra.Count) { ($extra -join "`n") + "`n`n" } else { '' }) + 'A pasta antiga fica guardada até você apagar.'
-  if ([Windows.Forms.MessageBox]::Show($form, $msg, 'Mover saves', 'OKCancel', 'Question') -ne 'OK') { return }
+  if ([Windows.Forms.MessageBox]::Show($form, (T $msg), (T 'Mover saves'), 'OKCancel', 'Question') -ne 'OK') { return }
 
   # Quem estava jogando volta a jogar no fim.
   $Script:reabrir = -1
@@ -738,7 +746,11 @@ $timerSkins = New-Object Windows.Forms.Timer; $timerSkins.Interval = 400
 $timerSkins.Add_Tick({ if ([KitSkin]::Versao -ne $Script:versaoSkins) { Update-CabecasPerfis } })
 $timerSkins.Start()
 
-function Set-TemaMenu($m) { $m.Renderer = New-Object KitMenuRender; $m.Font = $fBase; $m.ShowImageMargin = $false }
+function Set-TemaMenu($m) {
+  $m.Renderer = New-Object KitMenuRender; $m.Font = $fBase; $m.ShowImageMargin = $false
+  # Traduz os itens na hora de abrir (os itens são criados depois desta chamada).
+  $m.Add_Opening({ param($s, $e) foreach ($it in $s.Items) { if ($it.Text) { $it.Text = [KitTema]::Tr($it.Text) } } })
+}
 
 function Update-GaleriaPerfis {
   $lbPerfis.Items.Clear()
@@ -874,13 +886,13 @@ $Script:pastaApp = Split-Path -Parent $PSScriptRoot
 function Invoke-AplicarRelease($rel) {
   if (-not $rel) { return }
   $msg = "Nova versão disponível: $($rel.Tag) (atual: v$Script:KitVersao).`n`nDeseja atualizar o MC SplitKit agora?`nSuas configurações e saves serão preservados."
-  $res = [Windows.Forms.MessageBox]::Show($form, $msg, 'Atualização do MC SplitKit', 'YesNo', 'Question')
+  $res = [Windows.Forms.MessageBox]::Show($form, (T $msg), (T 'Atualização do MC SplitKit'), 'YesNo', 'Question')
   if ($res -ne 'Yes') { return }
   $status.ForeColor = $cMuted; $status.Text = "Baixando atualização $($rel.Tag)..."
   $form.Refresh()
   try {
     [void](Install-AtualizacaoRelease $rel $Script:pastaApp)
-    [Windows.Forms.MessageBox]::Show($form, "MC SplitKit atualizado para $($rel.Tag). O HUD será reiniciado.", 'Atualização concluída', 'OK', 'Information') | Out-Null
+    [Windows.Forms.MessageBox]::Show($form, (T "MC SplitKit atualizado para $($rel.Tag). O HUD será reiniciado."), (T 'Atualização concluída'), 'OK', 'Information') | Out-Null
     $Script:sairDeVerdade = $true
     # Solta a trava de painel único antes, para o painel novo não achar que este ainda está aberto.
     try { $Script:travaPainel.ReleaseMutex() } catch { }
@@ -936,7 +948,7 @@ $btPastaMc.Add_Click({
   $miOutra = $menuPastas.Items.Add('Escolher outra pasta...')
   $miOutra.Add_Click({
     $dlg = New-Object Windows.Forms.FolderBrowserDialog
-    $dlg.Description = 'Selecione a pasta do Minecraft (que contém versions, libraries e mods)'
+    $dlg.Description = (T 'Selecione a pasta do Minecraft (que contém versions, libraries e mods)')
     if (Test-Path $Script:mc) { $dlg.SelectedPath = $Script:mc }
     if ($dlg.ShowDialog($form) -eq 'OK' -and $dlg.SelectedPath) {
       Set-PastaMinecraftAtiva $dlg.SelectedPath
@@ -1043,7 +1055,9 @@ if ($Captura) {
     $b = $form.Bounds
     $bmp = New-Object Drawing.Bitmap($b.Width, $b.Height)
     $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Y, 0, 0, $b.Size); $g.Dispose()
-    $bmp.Save((Join-Path $Script:KitDir "painel.png")); $form.Close()
+    $bmp.Save((Join-Path $Script:KitDir "painel.png"))
+    if ([KitTema]::Idioma -ne 'pt') { [IO.File]::WriteAllLines((Join-Path $Script:KitDir 'faltam.txt'), [string[]]@([KitTema]::Faltam), (New-Object Text.UTF8Encoding($false))) }
+    $form.Close()
   })
   [void]$form.ShowDialog()
   return
@@ -1052,7 +1066,7 @@ if ($Captura) {
 $Script:sairDeVerdade = $false
 $tray = New-Object Windows.Forms.NotifyIcon
 $tray.Icon = $(if ($Script:iconeApp) { $Script:iconeApp } else { [Drawing.SystemIcons]::Application })
-$tray.Text = 'MC SplitKit (F8 para abrir/ocultar)'
+$tray.Text = (T 'MC SplitKit (F8 para abrir/ocultar)')
 $tray.Visible = $true
 
 $menu = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menu
@@ -1064,6 +1078,19 @@ $miCentral = $menu.Items.Add('Central (servidor e galeria)')
 $miSair = $menu.Items.Add('Sair')
 $miCentral.Visible = $btCentral.Visible
 $miCentral.Add_Click({ Open-Central })
+# Troca de idioma: cada opção aparece no próprio idioma; o painel reabre para aplicar.
+function Switch-Idioma {
+  if (Test-MovendoNoPainel) { $form.Show(); Set-Aba 3; $status.ForeColor = $cErro; $status.Text = 'Espere a mudança de saves terminar (ou cancele) antes de fechar.'; return }
+  $cfg | Add-Member -Force -NotePropertyName idioma -NotePropertyValue $Script:idiomaOutro
+  Save-KitConfig $cfg
+  try { $Script:travaPainel.ReleaseMutex() } catch { }
+  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`""
+  $Script:sairDeVerdade = $true; $form.Close()
+}
+$miIdioma = New-Object Windows.Forms.ToolStripMenuItem($(if ($Script:idiomaOutro -eq 'en') { 'Language: English' } else { 'Idioma: Português' }))
+$menu.Items.Insert($menu.Items.IndexOf($miSair), $miIdioma)
+$miIdioma.Add_Click({ Switch-Idioma })
+$btIdioma.Add_Click({ Switch-Idioma })
 $miJ1.Add_Click({ Start-Jogador 1 })
 $miJ2.Add_Click({ Start-Jogador 2 })
 $tray.ContextMenuStrip = $menu

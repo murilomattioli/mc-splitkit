@@ -763,7 +763,31 @@ function Initialize-KitTema {
   }
   [KitTema]::CarregarFonte((Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\fonts\Monocraft.ttf'))
   [KitSkin]::Pasta = Join-Path $env:LOCALAPPDATA 'MC-SplitKit\skins'
+  $idioma = Get-KitIdioma
+  $pares = $null
+  $arq = Join-Path (Split-Path -Parent $PSScriptRoot) "lang\$idioma.json"
+  if ($idioma -ne 'pt' -and (Test-Path $arq)) {
+    # JavaScriptSerializer diferencia maiúsculas nas chaves ("Um ..." e "um ..." são textos diferentes); o ConvertFrom-Json do PowerShell 5 não.
+    try {
+      Add-Type -AssemblyName System.Web.Extensions
+      $pares = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($arq, [Text.Encoding]::UTF8))
+    } catch { $pares = $null }
+  }
+  [KitTema]::DefinirTraducoes($(if ($pares -and $pares.Count) { $idioma } else { 'pt' }), $pares)
 }
+
+# Idioma do painel: o escolhido no menu da bandeja, ou o do Windows (português para pt-*, inglês para o resto).
+# MCSK_IDIOMA força um idioma (serve para gerar as imagens de conferência).
+function Get-KitIdioma {
+  if ($env:MCSK_IDIOMA -in @('pt', 'en')) { return $env:MCSK_IDIOMA }
+  $c = Read-KitConfig
+  if ($c.PSObject.Properties['idioma'] -and $c.idioma -in @('pt', 'en')) { return [string]$c.idioma }
+  if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'pt*') { return 'pt' }
+  return 'en'
+}
+
+# Tradução de um texto do kit (o português é a chave). Em português devolve o próprio texto.
+function T([string]$s) { if ('KitTema' -as [type]) { return [KitTema]::Tr($s) }; return $s }
 
 function Initialize-KitWin32 {
   if (-not ('KitWin32' -as [type])) {

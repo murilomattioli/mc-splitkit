@@ -40,7 +40,8 @@ try {
     Add-Content -LiteralPath (Join-Path $Script:KitDir 'jogar.log') -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  ERRO: $errMsg" -Encoding UTF8
   } catch { }
   Add-Type -AssemblyName System.Windows.Forms
-  [Windows.Forms.MessageBox]::Show("Não foi possível iniciar o Minecraft:`n`n$errMsg", 'MC SplitKit - Erro ao iniciar', 'OK', 'Error') | Out-Null
+  try { Initialize-KitTema } catch { }   # carrega o idioma do aviso
+  [Windows.Forms.MessageBox]::Show((T "Não foi possível iniciar o Minecraft:`n`n$errMsg"), (T 'MC SplitKit - Erro ao iniciar'), 'OK', 'Error') | Out-Null
   exit 1
 }
 

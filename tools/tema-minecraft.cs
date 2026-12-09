@@ -1,4 +1,4 @@
-﻿// MC SplitKit - tema visual no estilo Minecraft para o painel (WinForms).
+// MC SplitKit - tema visual no estilo Minecraft para o painel (WinForms).
 // Fonte: Monocraft (SIL OFL 1.1, assets/fonts). Componentes desenhados pelo kit com estados
 // normal, hover (mouse em cima), pressionado/aberto, foco pelo teclado e desativado.
 // Compatível com o compilador C# 5 do PowerShell 5.1 (sem interpolação, sem "=>" em propriedades).
@@ -52,9 +52,71 @@ public static class KitTema {
 
   public static Color Sombra(Color c) { return Color.FromArgb(c.A, c.R / 4, c.G / 4, c.B / 4); }
 
+  // ---------- Idioma ----------
+  // O texto em português é a chave; lang\en.json traz a tradução. {1}, {2}... marcam as partes que variam
+  // (nome, número, caminho). Em português nada muda. Texto sem tradução sai como está e vai para Faltam.
+  public static string Idioma = "pt";
+  static readonly Dictionary<string, string> dic = new Dictionary<string, string>();
+  static readonly List<KeyValuePair<Regex, string>> modelos = new List<KeyValuePair<Regex, string>>();
+  static readonly Dictionary<string, string> cache = new Dictionary<string, string>();
+  public static readonly HashSet<string> Faltam = new HashSet<string>();
+  static readonly Regex rePt = new Regex(@"[ãõçáéíóúâêôà]|\b(de|não|para|com|os|um|uma|do|da|no|na|em|ao|só|já|mais|sem|pasta|jogo|jogador|perfil|mundos?)\b", RegexOptions.IgnoreCase);
+
+  public static void DefinirTraducoes(string idioma, System.Collections.IDictionary pares) {
+    Idioma = idioma; dic.Clear(); modelos.Clear(); cache.Clear();
+    if (pares == null) return;
+    var lista = new List<string>();
+    foreach (System.Collections.DictionaryEntry p in pares) {
+      string k = Convert.ToString(p.Key);
+      dic[k] = Convert.ToString(p.Value);
+      if (Regex.IsMatch(k, @"\{\d\}")) lista.Add(k);
+    }
+    // Modelos mais longos primeiro: o mais específico ganha.
+    lista.Sort(delegate (string a, string b) { return b.Length.CompareTo(a.Length); });
+    foreach (string k in lista) {
+      string pad = "^" + Regex.Replace(Regex.Escape(k), @"\\\{(\d)\}", "(?<s$1>.+?)") + "$";
+      modelos.Add(new KeyValuePair<Regex, string>(new Regex(pad, RegexOptions.Singleline), dic[k]));
+    }
+  }
+
+  public static string Tr(string s) {
+    if (Idioma == "pt" || string.IsNullOrEmpty(s)) return s;
+    string r;
+    if (cache.TryGetValue(s, out r)) return r;
+    r = Traduzir(s, 0);
+    if (cache.Count < 5000) cache[s] = r;
+    return r;
+  }
+
+  static string Traduzir(string s, int nivel) {
+    string r;
+    if (dic.TryGetValue(s, out r)) return r;
+    string t = s.Trim();
+    if (t.Length > 0 && t.Length != s.Length && dic.TryGetValue(t, out r)) return s.Replace(t, r);
+    if (nivel < 3) {
+      foreach (var m in modelos) {
+        var mt = m.Key.Match(s);
+        if (!mt.Success) continue;
+        int n = nivel;
+        return Regex.Replace(m.Value, @"\{(\d)\}", delegate (Match x) {
+          var gr = mt.Groups["s" + x.Groups[1].Value];
+          return gr.Success ? Traduzir(gr.Value, n + 1) : x.Value;
+        });
+      }
+    }
+    if (s.IndexOf('\n') >= 0) {
+      var linhas = s.Split('\n');
+      for (int i = 0; i < linhas.Length; i++) linhas[i] = Traduzir(linhas[i].TrimEnd('\r'), nivel);
+      return string.Join("\n", linhas);
+    }
+    if (nivel == 0 && rePt.IsMatch(s)) Faltam.Add(s);
+    return s;
+  }
+
   // Texto com a sombra do Minecraft (cor / 4, deslocada 1 "pixel" da fonte).
   public static void Escrever(Graphics g, string s, Font f, Color cor, RectangleF r, StringAlignment h, bool sombra) {
     if (string.IsNullOrEmpty(s)) return;
+    s = Tr(s);
     var antes = g.TextRenderingHint;
     g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
     using (var sf = new StringFormat(StringFormatFlags.NoWrap)) {
@@ -151,7 +213,8 @@ public static class KitIcone {
     { "bloco", new string[] { "########", "########", "#o#oo#o#", "#oooooo#", "#oooooo#", "#oooooo#", "########" } },
     { "disco", new string[] { "########", "#oooooo#", "#oooooo#", "########", "#oooo#.#", "########" } },
     { "servidor", new string[] { "########", "#oooo#.#", "########", "#oooo#.#", "########", "#oooo#.#", "########" } },
-    { "engrenagem", new string[] { "...##...", ".#.##.#.", "..####..", "###..###", "###..###", "..####..", ".#.##.#.", "...##..." } }
+    { "engrenagem", new string[] { "...##...", ".#.##.#.", "..####..", "###..###", "###..###", "..####..", ".#.##.#.", "...##..." } },
+    { "globo", new string[] { "..####..", ".#o##o#.", "#oo##oo#", "########", "#oo##oo#", ".#o##o#.", "..####.." } }
   };
 
   public static bool Existe(string nome) { return nome != null && mapas.ContainsKey(nome); }
@@ -185,7 +248,7 @@ public class KitDica : ToolTip {
   }
   Font F { get { if (Fonte == null) Fonte = KitTema.Fonte(13); return Fonte; } }
   void AoAbrir(object s, PopupEventArgs e) {
-    string txt = GetToolTip(e.AssociatedControl);
+    string txt = KitTema.Tr(GetToolTip(e.AssociatedControl));
     using (var bmp = new Bitmap(1, 1)) using (var g = Graphics.FromImage(bmp)) {
       var m = g.MeasureString(txt ?? "", F);
       e.ToolTipSize = new Size((int)Math.Ceiling(m.Width) + 22, (int)Math.Ceiling(m.Height) + 14);
@@ -217,6 +280,8 @@ public class KitDivisor : Control {
 public class KitRotulo : Label {
   public bool Sombra = true;
   public string Icone;
+  // O texto já entra traduzido (o tamanho medido bate com o desenhado).
+  public override string Text { get { return base.Text; } set { base.Text = KitTema.Tr(value); } }
   public KitRotulo() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
   protected override void OnPaint(PaintEventArgs e) {
     Color bg = BackColor.A == 0 && Parent != null ? Parent.BackColor : BackColor;
@@ -246,6 +311,8 @@ public class KitBotao : Button {
   public bool ForcarHover, ForcarPressionado, ForcarFoco;
   bool hover, pressionado, teclado;
 
+  // O texto já entra traduzido (o tamanho medido bate com o desenhado).
+  public override string Text { get { return base.Text; } set { base.Text = KitTema.Tr(value); } }
   public KitBotao() {
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; Cursor = Cursors.Hand;
@@ -293,6 +360,8 @@ public class KitBotao : Button {
 public class KitCheck : CheckBox {
   public bool ForcarHover, ForcarFoco;
   bool hover, teclado;
+  // O texto já entra traduzido (o tamanho medido bate com o desenhado).
+  public override string Text { get { return base.Text; } set { base.Text = KitTema.Tr(value); } }
   public KitCheck() {
     SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     Cursor = Cursors.Hand;
@@ -664,16 +733,17 @@ public class KitListaMarcar : ListBox {
     int x = box.Right + 12, dir = b.Right - 12;
     Color tc = !Enabled ? KitTema.Desativado : ativo ? KitTema.TextoHover : it.Marcado ? KitTema.Texto : KitTema.Apagado;
     float wDet = 0;
-    if (!string.IsNullOrEmpty(it.Detalhe)) {
-      wDet = g.MeasureString(it.Detalhe, Font).Width;
-      KitTema.Escrever(g, it.Detalhe, Font, tc, new RectangleF(dir - wDet - 4, b.Y + 4, wDet + 4, 24), StringAlignment.Far, true);
+    string det = KitTema.Tr(it.Detalhe), etq = KitTema.Tr(it.Etiqueta);
+    if (!string.IsNullOrEmpty(det)) {
+      wDet = g.MeasureString(det, Font).Width;
+      KitTema.Escrever(g, det, Font, tc, new RectangleF(dir - wDet - 4, b.Y + 4, wDet + 4, 24), StringAlignment.Far, true);
     }
     KitTema.Escrever(g, it.Texto, Font, tc, new RectangleF(x, b.Y + 4, Math.Max(10, dir - wDet - 12 - x), 24), StringAlignment.Near, true);
 
     Font fs = FonteSub ?? Font; float y2 = b.Y + 26; float x2 = x;
-    if (!string.IsNullOrEmpty(it.Etiqueta)) {
-      float we = g.MeasureString(it.Etiqueta, fs).Width;
-      KitTema.Escrever(g, it.Etiqueta, fs, Enabled ? Color.FromArgb(85, 255, 85) : KitTema.Desativado, new RectangleF(x2, y2, we + 4, 20), StringAlignment.Near, true);
+    if (!string.IsNullOrEmpty(etq)) {
+      float we = g.MeasureString(etq, fs).Width;
+      KitTema.Escrever(g, etq, fs, Enabled ? Color.FromArgb(85, 255, 85) : KitTema.Desativado, new RectangleF(x2, y2, we + 4, 20), StringAlignment.Near, true);
       x2 += we + 6;
     }
     if (!string.IsNullOrEmpty(it.Sub))
@@ -688,7 +758,7 @@ public class KitConferencia : Control {
   readonly List<string> textos = new List<string>();
   public KitConferencia() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true); }
   public void Limpar() { estados.Clear(); textos.Clear(); Invalidate(); }
-  public void Adicionar(int estado, string texto) { estados.Add(estado); textos.Add(texto ?? ""); Invalidate(); }
+  public void Adicionar(int estado, string texto) { estados.Add(estado); textos.Add(KitTema.Tr(texto ?? "")); Invalidate(); }
   public string TextoCompleto() { return string.Join("\n", textos.ToArray()); }
 
   public static void Icone(Graphics g, int x, int y, int estado) {
