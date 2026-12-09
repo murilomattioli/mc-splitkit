@@ -1083,7 +1083,10 @@ function Install-AtualizacaoRelease($rel, [string]$pastaApp) {
   try {
     $hdr = @{ 'User-Agent' = "MC-SplitKit/$Script:KitVersao" }
     Invoke-WebRequest -UseBasicParsing -Uri $rel.ZipUrl -Headers $hdr -OutFile $zip -TimeoutSec 30
-    Expand-Archive -LiteralPath $zip -DestinationPath $ext -Force
+    # Extrai pelo .NET, sem o Expand-Archive: dentro do "MC SplitKit.exe", com ErrorActionPreference Stop,
+    # o módulo Microsoft.PowerShell.Archive falha ao carregar num clique e a atualização parava.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $ext)
     $raiz = $ext
     if (-not (Test-Path (Join-Path $raiz 'install.ps1'))) {
       $sub = Get-ChildItem $ext -Directory | Select-Object -First 1
