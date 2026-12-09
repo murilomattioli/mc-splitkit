@@ -1,5 +1,7 @@
 English · [Português (Brasil)](README.pt-BR.md)
 
+<p align="center"><img src="docs/img/mcsplitkit-logo.svg" alt="MC SplitKit logo" width="128"></p>
+
 # MC SplitKit
 
 Play Minecraft Java Edition with 2 players on one Windows PC: split screen on one monitor, or one game per monitor. The kit uses [Fabric](https://fabricmc.net/) and [Controlify](https://modrinth.com/mod/controlify) for controllers, and a small panel to set everything up.
