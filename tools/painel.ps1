@@ -147,8 +147,9 @@ $cErro   = [Drawing.Color]::FromArgb(255, 85, 85)
 $ALT = 36
 
 $form = New-Object KitForm
-$form.Text = 'MC SplitKit'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $false; $form.TopMost = $true
-$form.ShowInTaskbar = $false; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(760, 572)
+$form.Text = 'MC SplitKit'; $form.FormBorderStyle = 'FixedDialog'; $form.MaximizeBox = $false; $form.MinimizeBox = $true; $form.TopMost = $true
+# Na barra de tarefas (com o ícone do kit pelo "MC SplitKit.exe"): é para lá que o botão minimizar manda o painel.
+$form.ShowInTaskbar = $true; $form.StartPosition = 'CenterScreen'; $form.ClientSize = New-Object Drawing.Size(760, 572)
 $form.BackColor = $cFundo; $form.ForeColor = $cTexto; $form.Font = $fBase
 $Script:iconeApp = $null
 $icoArq = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\mc-splitkit.ico'
@@ -1096,7 +1097,8 @@ $miJ2.Add_Click({ Start-Jogador 2 })
 $tray.ContextMenuStrip = $menu
 
 function Switch-Painel {
-  if ($form.Visible) { $form.Hide() }
+  # Minimizado conta como visível para o WinForms: o F8 traz de volta em vez de ocultar.
+  if ($form.Visible -and $form.WindowState -ne 'Minimized') { $form.Hide() }
   else { Set-TravaMouseJanela ([IntPtr]::Zero); $form.Show(); $form.Trazer() }
 }
 
