@@ -53,46 +53,46 @@ Play Minecraft Java Edition with 2 players on one Windows PC: split screen on on
 ## Usage
 
 1. Open the **MC Splitscreen** shortcut (or `Jogar Splitscreen.cmd`).
-2. In **Jogadores** (Players), choose the profile and the controller of each player.
-3. In **Jogo e Tela** (Game and Screen), choose the version, the screen mode and the monitors.
-4. Click **Iniciar 2 jogadores** (Start 2 players).
+2. In **Players**, choose the profile and the controller of each player.
+3. In **Game and Screen**, choose the version, the screen mode and the monitors.
+4. Click **Start 2 players**.
 5. Press `F8` at any time to show or hide the panel.
 
-> The panel is in Portuguese. This README shows each label in bold, with the English meaning in parentheses.
+> The panel is in Portuguese for now. This README uses the English meaning of each label.
 
 ## The panel
 
-### Jogadores (Players)
+### Players
 
-Each player has a profile, a controller and a skin preview. **Teclado** (Keyboard) gives that player the keyboard and mouse. **Abrir** (Open) starts only that player, without closing the other one.
+Each player has a profile, a controller and a skin preview. **Keyboard** gives that player the keyboard and mouse. **Open** starts only that player, without closing the other one.
 
 ![Players tab](docs/img/splitkit-players.png)
 
-### Perfis (Profiles)
+### Profiles
 
-Offline profiles, each with its own `saves` folder. Add a profile with the **+** button. **Remover** (Remove) takes it off the list and keeps its saves.
+Offline profiles, each with its own `saves` folder. Add a profile with the **+** button. **Remove** takes it off the list and keeps its saves.
 
 ![Profiles tab](docs/img/splitkit-profiles.png)
 
-### Jogo e Tela (Game and Screen)
+### Game and Screen
 
 | Option | What it does |
 | --- | --- |
-| **Versão** (Version) | Fabric version to open. |
-| **Modo de tela** (Screen mode) | Vertical, Horizontal or One game per monitor. |
-| **Monitor J1 / J2** | Monitor of each player. |
+| **Version** | Fabric version to open. |
+| **Screen mode** | Vertical, Horizontal or One game per monitor. |
+| **Monitor P1 / P2** | Monitor of each player. |
 | **FPS** | FPS limit, based on the monitor's refresh rate. |
-| **Tela cheia sem bordas** | Borderless fullscreen. |
-| **Travar mouse** | Keeps the mouse inside Player 1's window. |
-| **Controles** | Looks for controllers and monitors again. |
-| **Janelas** | Places the game windows side by side again. |
-| **Atualização** | Checks for a new version. |
+| **Borderless fullscreen** | Fullscreen without window borders, over the taskbar. |
+| **Lock mouse** | Keeps the mouse inside Player 1's window. |
+| **Controllers** | Looks for controllers and monitors again. |
+| **Windows** | Places the game windows side by side again. |
+| **Update check** | Checks for a new version. |
 
 ![Game and Screen tab](docs/img/splitkit-game-screen.png)
 
 ### Saves
 
-Moves the saves of all profiles to another disk. Choose the folders on the left and the destination on the right. The panel checks the disk, the free space and whether Minecraft is closed before it starts. The old folders stay under **Cópias antigas** (Old copies) until you delete them.
+Moves the saves of all profiles to another disk. Choose the folders on the left and the destination on the right. The panel checks the disk, the free space and whether Minecraft is closed before it starts. The old folders stay under **Old copies** until you delete them.
 
 ![Saves tab](docs/img/splitkit-saves.png)
 
@@ -103,7 +103,7 @@ Moves the saves of all profiles to another disk. Choose the folders on the left 
 | Folder | Opens the Minecraft folder. |
 | Sun | Installs or turns off shaders. |
 | Disk | Saves the settings. |
-| **Iniciar 2 jogadores** | Opens both players from scratch. |
+| **Start 2 players** | Opens both players from scratch. |
 
 ## Play together in one world
 
@@ -118,7 +118,7 @@ No VPN or virtual LAN program is needed.
 
 ## Updates
 
-When a new version exists, an **Atualizar** (Update) button appears at the top of the panel. You can also click **Atualização** in **Jogo e Tela**. Your profiles and settings are kept.
+When a new version exists, an **Update** button appears at the top of the panel. You can also click **Update check** in **Game and Screen**. Your profiles and settings are kept.
 
 ## Troubleshooting
 
@@ -127,7 +127,7 @@ When a new version exists, an **Atualizar** (Update) button appears at the top o
 
 1. Connect the controller before you open the game.
 2. Open Minecraft with Fabric once, so Controlify saves the controller.
-3. In **Jogo e Tela**, click **Controles**.
+3. In **Game and Screen**, click **Controllers**.
 
 </details>
 
