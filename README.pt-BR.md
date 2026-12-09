@@ -18,6 +18,7 @@ Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela divid
 - [Jogar juntos no mesmo mundo](#jogar-juntos-no-mesmo-mundo)
 - [Atualizações](#atualizações)
 - [Solução de problemas](#solução-de-problemas)
+- [Aspectos legais e licença](#aspectos-legais-e-licença)
 
 ## Recursos
 
@@ -35,7 +36,7 @@ Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela divid
 ## Requisitos
 
 - Windows 10 ou 11.
-- Minecraft Java Edition com [Fabric](https://fabricmc.net/use/installer/) (`Fabric 26.3` por padrão). Funciona com o launcher oficial e com o TLauncher.
+- Minecraft Java Edition com [Fabric](https://fabricmc.net/use/installer/) (`Fabric 26.3` por padrão). Funciona com o launcher oficial e com outros launchers que usam a pasta padrão do jogo.
 - Um ou dois controles compatíveis com o [Controlify](https://modrinth.com/mod/controlify). O Jogador 1 pode usar teclado e mouse.
 
 ## Instalação
@@ -49,12 +50,12 @@ Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela divid
 2. Rode o `Instalar.cmd`. Ele:
    - instala [Fabric API](https://modrinth.com/mod/fabric-api), [YetAnotherConfigLib](https://modrinth.com/mod/yacl) e [Controlify](https://modrinth.com/mod/controlify) na pasta `mods`;
    - impede que o jogo pause ou reduza o FPS quando a janela perde o foco;
-   - cria o atalho **MC Splitscreen** na Área de Trabalho e no Menu Iniciar.
+   - cria o atalho **MC SplitKit** na Área de Trabalho e no Menu Iniciar.
 3. Abra o Minecraft com o Fabric uma vez, com os controles ligados, para o Controlify reconhecê-los.
 
 ## Como usar
 
-1. Abra o atalho **MC Splitscreen** (ou o `Jogar Splitscreen.cmd`).
+1. Abra o atalho **MC SplitKit** (ou o `Jogar Splitscreen.cmd`).
 2. Em **Jogadores**, escolha o perfil e o controle de cada jogador.
 3. Em **Jogo e Tela**, escolha a versão, o modo de tela e os monitores.
 4. Clique em **Iniciar 2 jogadores**.
@@ -158,5 +159,40 @@ Se você baixou o zip, clique nele com o botão direito, abra **Propriedades**, 
 <summary>A mudança dos saves parou no meio</summary>
 
 Nada muda até todos os arquivos serem copiados e conferidos. Seus mundos continuam no lugar antigo. Veja o motivo na aba **Saves** e tente de novo.
+
+</details>
+
+## Aspectos legais e licença
+
+O código do kit está sob a [Licença MIT](LICENSE). Você pode usar, alterar e compartilhar, desde que mantenha o aviso da licença.
+
+> NÃO É UM PRODUTO OFICIAL DO MINECRAFT. NÃO É APROVADO PELA MOJANG OU PELA MICROSOFT NEM ASSOCIADO A ELAS.
+
+Minecraft é uma marca da Mojang Synergies AB. "MC" é usado só para dizer com o que o kit funciona.
+
+### O jogo e as contas
+
+- O kit não inclui, não baixa e não desbloqueia o Minecraft. Ele só abre o jogo que já está instalado no PC.
+- Cada jogador precisa da própria licença do [Minecraft Java Edition](https://www.minecraft.net/pt-br/store/minecraft-java-bedrock-edition-pc). Isso segue o [EULA do Minecraft](https://www.minecraft.net/pt-br/eula).
+- Os perfis do painel são uma opção de inicialização do próprio jogo, a mesma que ele usa para jogar localmente. O kit não cria, não confere e não gerencia contas.
+- Você é responsável pelas contas usadas em cada perfil e por seguir o [EULA do Minecraft](https://www.minecraft.net/pt-br/eula) e as [Diretrizes de uso do Minecraft](https://www.minecraft.net/pt-br/usage-guidelines).
+
+### Programas de terceiros
+
+O zip do kit não leva mods nem shaders. O instalador baixa cada arquivo da página oficial no Modrinth, no seu PC. Cada projeto mantém a própria licença.
+
+<details>
+<summary>Lista de projetos de terceiros</summary>
+
+| Projeto | Como o kit usa | Licença |
+| --- | --- | --- |
+| [Fabric API](https://modrinth.com/mod/fabric-api) | Baixado do Modrinth | Apache-2.0 |
+| [YetAnotherConfigLib](https://modrinth.com/mod/yacl) | Baixado do Modrinth | LGPL-3.0-or-later |
+| [Controlify](https://modrinth.com/mod/controlify) | Baixado do Modrinth | LGPL-3.0-or-later |
+| [Sodium](https://modrinth.com/mod/sodium) | Baixado do Modrinth ao instalar um shader | PolyForm Shield 1.0.0 |
+| [Iris](https://modrinth.com/mod/iris) | Baixado do Modrinth ao instalar um shader | LGPL-3.0 |
+| [BSL Shaders](https://modrinth.com/shader/bsl-shaders) | Baixado do Modrinth, se você escolher | Todos os direitos reservados pelo autor (baixado, não redistribuído) |
+| [MakeUp - Ultra Fast](https://modrinth.com/shader/makeup-ultra-fast-shaders) | Baixado do Modrinth, se você escolher | LGPL-3.0-or-later |
+| [Monocraft](https://github.com/IdreesInc/Monocraft) | Fonte do painel, incluída em `assets/fonts` | SIL Open Font License 1.1 ([texto](assets/fonts/Monocraft-OFL.txt)) |
 
 </details>
