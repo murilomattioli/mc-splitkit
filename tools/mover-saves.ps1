@@ -451,3 +451,113 @@ function Remove-CopiaAntiga([string]$mc, $cfg, [string]$antigo) {
   $Script:CacheInfo = @{}
   return "Cópia antiga apagada. $(Format-Bytes $e.bytes) liberados."
 }
+
+# ---------- lista de mundos (tela Saves) ----------
+# Lê nome, última vez jogado, modo e versão do level.dat (NBT compactado) sem biblioteca:
+# procura cada tag pelo tipo + nome, que no NBT vêm logo antes do valor.
+function Read-InfoLevelDat([string]$pasta) {
+  $r = [ordered]@{ nome = ''; jogado = $null; modo = -1; hardcore = $false; versao = '' }
+  try {
+    $fs = New-Object IO.FileStream((Join-Path $pasta 'level.dat'), 'Open', 'Read', 'ReadWrite')
+    try {
+      $gz = New-Object IO.Compression.GZipStream($fs, [IO.Compression.CompressionMode]::Decompress)
+      $ms = New-Object IO.MemoryStream; $gz.CopyTo($ms); $b = $ms.ToArray()
+    } finally { $fs.Dispose() }
+  } catch { return $r }
+  $s = [Text.Encoding]::GetEncoding(28591).GetString($b)
+  function Find-Tag([int]$tipo, [string]$nome, [int]$desde = 0) {
+    $p = $s.IndexOf(([string][char]$tipo) + [char]0 + [char]$nome.Length + $nome, $desde, [StringComparison]::Ordinal)
+    if ($p -lt 0) { return -1 } else { return $p + 3 + $nome.Length }
+  }
+  function Get-BE([int]$p, [int]$n) { $x = $b[$p..($p + $n - 1)]; [array]::Reverse($x); return $x }
+  # Texto do NBT é o "UTF-8 modificado" do Java: emojis vêm como dois pedaços de 3 bytes (um por metade),
+  # que o UTF8 do .NET não aceita. Monta os caracteres à mão.
+  function Read-TextoJava([int]$p, [int]$len) {
+    $sb = New-Object Text.StringBuilder; $i = $p; $fim = $p + $len
+    while ($i -lt $fim) {
+      $c = [int]$b[$i]
+      if ($c -lt 0x80) { [void]$sb.Append([char]$c); $i++ }
+      elseif (($c -band 0xE0) -eq 0xC0) { [void]$sb.Append([char]((($c -band 0x1F) -shl 6) -bor ($b[$i + 1] -band 0x3F))); $i += 2 }
+      else { [void]$sb.Append([char]((($c -band 0x0F) -shl 12) -bor (($b[$i + 1] -band 0x3F) -shl 6) -bor ($b[$i + 2] -band 0x3F))); $i += 3 }
+    }
+    return $sb.ToString()
+  }
+  try {
+    $p = Find-Tag 8 'LevelName'
+    if ($p -ge 0) { $len = $b[$p] * 256 + $b[$p + 1]; $r.nome = Read-TextoJava ($p + 2) $len }
+    $p = Find-Tag 4 'LastPlayed'
+    if ($p -ge 0) { $r.jogado = [DateTimeOffset]::FromUnixTimeMilliseconds([BitConverter]::ToInt64((Get-BE $p 8), 0)).LocalDateTime.ToString('o') }
+    $p = Find-Tag 3 'GameType'
+    if ($p -ge 0) { $r.modo = [BitConverter]::ToInt32((Get-BE $p 4), 0) }
+    $p = Find-Tag 1 'hardcore'
+    if ($p -ge 0) { $r.hardcore = $b[$p] -eq 1 }
+    $v = Find-Tag 10 'Version'
+    if ($v -ge 0) { $p = Find-Tag 8 'Name' $v; if ($p -ge 0 -and $p - $v -lt 200) { $len = $b[$p] * 256 + $b[$p + 1]; $r.versao = [Text.Encoding]::UTF8.GetString($b, $p + 2, $len) } }
+  } catch { }
+  return $r
+}
+
+$Script:CacheMundo = @{}
+$Script:UltimaListaMundos = @()
+function Get-ListaMundos([string]$mc) {
+  $lista = New-Object Collections.Generic.List[object]
+  foreach ($m in @(Get-MundosDisponiveis $mc (Read-KitConfig))) {
+    $lista.Add([pscustomobject]@{ id = $m.id; perfil = $m.perfil; pasta = $m.nome; caminho = $m.caminho; servidor = $false })
+  }
+  $atual = ''
+  if (Get-Command Get-PastaServidor -ErrorAction SilentlyContinue) {
+    try { $atual = [string](Read-ServidorConfig).mundo } catch { }
+    foreach ($w in @(Get-ChildItem -LiteralPath (Get-PastaServidor) -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'level.dat') })) {
+      $lista.Add([pscustomobject]@{ id = "servidor|$($w.Name)"; perfil = 'Servidor'; pasta = $w.Name; caminho = $w.FullName; servidor = $true })
+    }
+  }
+  $Script:UltimaListaMundos = $lista.ToArray()
+  foreach ($m in $lista) {
+    $ld = Get-Item -LiteralPath (Join-Path $m.caminho 'level.dat') -ErrorAction SilentlyContinue
+    $chave = "$($m.caminho)|$(if ($ld) { $ld.LastWriteTimeUtc.Ticks })"
+    $c = $Script:CacheMundo[$chave]
+    if (-not $c) {
+      $bytes = [long]0; try { $bytes = (Get-ConteudoPasta $m.caminho).bytes } catch { }
+      $c = @{ info = (Read-InfoLevelDat $m.caminho); bytes = $bytes }
+      $Script:CacheMundo[$chave] = $c
+    }
+    $i = $c.info
+    [ordered]@{
+      id = $m.id; perfil = $m.perfil; pasta = $m.pasta; nome = $(if ($i.nome) { $i.nome } else { $m.pasta })
+      jogado = $(if ($i.jogado) { $i.jogado } elseif ($ld) { $ld.LastWriteTime.ToString('o') } else { $null })
+      modo = $i.modo; hardcore = $i.hardcore; versao = $i.versao; bytes = $c.bytes
+      icone = (Test-Path -LiteralPath (Join-Path $m.caminho 'icon.png')); servidor = $m.servidor
+      atual = ($m.servidor -and $m.pasta -eq $atual)
+    }
+  }
+}
+function Find-Mundo([string]$id) {
+  $m = $Script:UltimaListaMundos | Where-Object { $_.id -eq $id } | Select-Object -First 1
+  if (-not $m) { throw 'Mundo não encontrado. Atualize a página.' }
+  return $m
+}
+
+function Get-PastaBackupsMundos { Join-Path $Script:KitDir 'backups-mundos' }
+
+# Backup em .zip (lê arquivos mesmo com o jogo aberto). Guarda os 5 mais recentes de cada mundo.
+function Backup-MundoLocal([string]$caminho, [string]$pasta) {
+  Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+  $d = Get-PastaBackupsMundos; New-Item -ItemType Directory -Force -Path $d | Out-Null
+  $seguro = Get-NomePastaSeguro $pasta
+  $zipArq = Join-Path $d ("{0}-{1}.zip" -f $seguro, (Get-Date -Format 'yyyy-MM-dd_HH-mm-ss'))
+  $base = $caminho.TrimEnd('\')
+  $arqs = @(Get-ChildItem -LiteralPath $base -Recurse -File -Force | Where-Object { $_.Name -ne 'session.lock' })
+  $zip = [IO.Compression.ZipFile]::Open($zipArq, 'Create')
+  try {
+    $n = 0
+    foreach ($f in $arqs) {
+      $n++; if ($progresso -and $n % 25 -eq 0) { & $progresso "Backup de $pasta... $([int]($n * 100 / $arqs.Count))%" }
+      $ent = $zip.CreateEntry(($seguro + '/' + $f.FullName.Substring($base.Length + 1).Replace('\', '/')), 'Optimal')
+      $src = New-Object IO.FileStream($f.FullName, 'Open', 'Read', 'ReadWrite')
+      try { $es = $ent.Open(); try { $src.CopyTo($es) } finally { $es.Dispose() } } finally { $src.Dispose() }
+    }
+  } catch { $zip.Dispose(); Remove-Item -LiteralPath $zipArq -Force -ErrorAction SilentlyContinue; throw }
+  $zip.Dispose()
+  Get-ChildItem -LiteralPath $d -Filter "$seguro-????-??-??_??-??-??.zip" | Sort-Object LastWriteTime -Descending | Select-Object -Skip 5 | Remove-Item -Force
+  return "Backup de $pasta pronto ($(Format-Bytes (Get-Item -LiteralPath $zipArq).Length))."
+}
