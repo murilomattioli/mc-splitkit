@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.21'
+$Script:KitVersao = '0.1.22'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 # MCSK_KITDIR e MCSK_PASTA_MC trocam as pastas (usadas só em testes).
 $Script:KitDir    = if ($env:MCSK_KITDIR) { $env:MCSK_KITDIR } else { Join-Path $env:LOCALAPPDATA 'MC-SplitKit' }
@@ -988,7 +988,10 @@ function Update-LancadorKit([string]$pastaApp) {
   $cs  = Join-Path $PSScriptRoot 'lancador.cs'
   $ico = Join-Path $pastaApp 'assets\mc-splitkit.ico'
   if (-not (Test-Path $cs)) { return $null }
-  if ((Test-Path $exe) -and (Get-Item $exe).LastWriteTimeUtc -ge (Get-Item $cs).LastWriteTimeUtc) { return $exe }
+  # Recompila quando o código ou o ícone forem mais novos que o .exe (o ícone fica embutido nele).
+  $fontes = @(Get-Item $cs) + @(Get-Item $ico -ErrorAction SilentlyContinue)
+  $maisNova = @($fontes | Sort-Object LastWriteTimeUtc -Descending)[0].LastWriteTimeUtc
+  if ((Test-Path $exe) -and (Get-Item $exe).LastWriteTimeUtc -ge $maisNova) { return $exe }
   $par = New-Object CodeDom.Compiler.CompilerParameters
   $par.GenerateExecutable = $true
   $par.OutputAssembly = $exe
