@@ -1069,7 +1069,9 @@ $form.Add_FormClosing({
   }
 })
 
-$form.Add_HandleCreated({ [void][KitHotkey]::RegisterHotKey($form.Handle, 1, 0, 0x77) })
+# Guarda o handle: depois de fechar, a janela já foi descartada e $form.Handle daria erro.
+$Script:hwndPainel = [IntPtr]::Zero
+$form.Add_HandleCreated({ $Script:hwndPainel = $form.Handle; [void][KitHotkey]::RegisterHotKey($form.Handle, 1, 0, 0x77) })
 $form.add_HotkeyPressed({ Switch-Painel })
 $form.add_MostrarPedido({
   param($aba)
@@ -1092,7 +1094,7 @@ try {
   if ($SegundoPlano) { [void]$form.Handle } else { $form.Show() }
   [Windows.Forms.Application]::Run($ctx)
 } finally {
-  [void][KitHotkey]::UnregisterHotKey($form.Handle, 1)
-  $tray.Visible = $false
-  $tray.Dispose()
+  if ($Script:hwndPainel -ne [IntPtr]::Zero) { [void][KitHotkey]::UnregisterHotKey($Script:hwndPainel, 1) }
+  try { $timer.Stop() } catch { }
+  try { $tray.Visible = $false; $tray.Dispose() } catch { }
 }
