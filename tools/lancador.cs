@@ -27,6 +27,7 @@ static class LancadorKit {
         // Erro num evento (Tick, Click) vira linha no log, em vez de derrubar o painel com a caixa do .NET.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (s, e) => Registrar(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (s, e) => { Exception x = e.ExceptionObject as Exception; if (x != null) Registrar(x); };
         using (PowerShell ps = PowerShell.Create()) {
           ps.Runspace = rs;
           ps.AddCommand(script);
@@ -41,10 +42,12 @@ static class LancadorKit {
           }
           // Erros que o painel já trata não param nada; só um erro fatal chega ao catch abaixo.
           ps.Invoke();
+          foreach (ErrorRecord er in ps.Streams.Error) Registrar(new Exception(er.ToString() + (er.InvocationInfo != null ? " @ " + er.InvocationInfo.PositionMessage : "")));
         }
       }
       return 0;
     } catch (Exception ex) {
+      Registrar(ex);
       Avisar(ex.Message);
       return 1;
     }
@@ -55,7 +58,7 @@ static class LancadorKit {
       string pasta = Environment.GetEnvironmentVariable("MCSK_KITDIR");
       if (string.IsNullOrEmpty(pasta)) pasta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MC-SplitKit");
       Directory.CreateDirectory(pasta);
-      File.AppendAllText(Path.Combine(pasta, "painel.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  ERRO: " + ex.Message + Environment.NewLine);
+      File.AppendAllText(Path.Combine(pasta, "painel.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  ERRO: " + ex + Environment.NewLine);
     } catch { }
   }
 
