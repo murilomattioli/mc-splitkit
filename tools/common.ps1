@@ -1,7 +1,7 @@
 ﻿# MC SplitKit - funções compartilhadas (instalador e painel)
 $ErrorActionPreference = 'Stop'
 
-$Script:KitVersao = '0.1.19'
+$Script:KitVersao = '0.1.20'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
 # MCSK_KITDIR e MCSK_PASTA_MC trocam as pastas (usadas só em testes).
 $Script:KitDir    = if ($env:MCSK_KITDIR) { $env:MCSK_KITDIR } else { Join-Path $env:LOCALAPPDATA 'MC-SplitKit' }
