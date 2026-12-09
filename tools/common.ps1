@@ -3,7 +3,8 @@ $ErrorActionPreference = 'Stop'
 
 $Script:KitVersao = '0.1.18'
 $Script:KitRepo   = 'murilomattioli/mc-splitkit'
-$Script:KitDir    = Join-Path $env:LOCALAPPDATA 'MC-SplitKit'
+# MCSK_KITDIR e MCSK_PASTA_MC trocam as pastas (usadas só em testes).
+$Script:KitDir    = if ($env:MCSK_KITDIR) { $env:MCSK_KITDIR } else { Join-Path $env:LOCALAPPDATA 'MC-SplitKit' }
 $Script:KitConfig = Join-Path $Script:KitDir 'kit.json'
 
 # Jogador marcado com "Usar teclado e mouse" sem controle específico (vazio ou Automático) fica travado só no teclado/mouse.
@@ -31,6 +32,7 @@ $Script:ShadersRecomendados = @(
 )
 
 function Get-PastaMinecraft {
+  if ($env:MCSK_PASTA_MC) { return $env:MCSK_PASTA_MC }
   # TLauncher guarda a pasta do jogo em tlauncher-2.0.properties; o launcher oficial usa %APPDATA%\.minecraft.
   $tl = Join-Path $env:APPDATA '.tlauncher\tlauncher-2.0.properties'
   if (Test-Path $tl) {
@@ -601,7 +603,19 @@ function Resolve-JavaMinecraft([string]$mc, [string]$comp) {
   throw "Java (javaw.exe) não encontrado. Abra o jogo uma vez no launcher oficial ou instale o Java 21+."
 }
 
-function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
+# $indices: quais jogadores abrir (0 = Jogador 1, 1 = Jogador 2). Padrão: os dois.
+# Trava gravada pelo painel (ou pela Central do MCHostKit) enquanto move os saves (contém o PID de quem está movendo).
+$Script:MoverTrava = Join-Path $Script:KitDir 'mover-saves.trava'
+function Test-MoverEmAndamento {
+  if (-not (Test-Path $Script:MoverTrava)) { return $false }
+  $id = 0; [void][int]::TryParse(([IO.File]::ReadAllText($Script:MoverTrava)).Trim(), [ref]$id)
+  if ($id -gt 0 -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { return $true }
+  Remove-Item -LiteralPath $Script:MoverTrava -Force -ErrorAction SilentlyContinue
+  return $false
+}
+
+function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '', [int[]]$indices = @(0, 1)) {
+  if (Test-MoverEmAndamento) { throw 'Os saves estão sendo movidos para outra pasta. Espere terminar para abrir o jogo.' }
   if (-not $versao) { $versao = $(if ($cfg.versao) { [string]$cfg.versao } else { 'Fabric 26.3' }) }
   $verDir = Join-Path $mc "versions\$versao"
   $verJson = Join-Path $verDir "$versao.json"
@@ -680,7 +694,7 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '') {
   }
 
   $pids = @()
-  for ($i = 0; $i -lt 2; $i++) {
+  foreach ($i in $indices) {
     $j = $cfg.jogadores[$i]
     if (Test-SomenteTeclado $j) {
       # Isolamento total: janela exclusiva de teclado/mouse não lê nenhum controle via SDL3.
@@ -770,43 +784,96 @@ public static class KitWin32 {
   [DllImport("user32.dll")] public static extern bool ClipCursor(ref KitRect r);
   [DllImport("user32.dll", EntryPoint="ClipCursor")] public static extern bool UnclipCursor(IntPtr zero);
   [DllImport("user32.dll")] public static extern bool GetClipCursor(out KitRect r);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr p);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  delegate bool EnumProc(IntPtr h, IntPtr p);
+  // Janela do jogo (GLFW) de um processo. Funciona mesmo quando a janela virou toolwindow e o
+  // MainWindowHandle do processo passou a retornar 0.
+  public static IntPtr JanelaDoProcesso(int pid) {
+    IntPtr achada = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      uint dono; GetWindowThreadProcessId(h, out dono);
+      if (dono != (uint)pid || !IsWindowVisible(h)) return true;
+      var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, 64);
+      // Versões novas do jogo usam SDL (SDL_app); as antigas, GLFW.
+      string cls = sb.ToString();
+      if (cls.StartsWith("GLFW") || cls.StartsWith("SDL")) { achada = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return achada;
+  }
 }
 '@
   }
 }
 
-function Set-JanelasDivididas($jan, $cfg) {
-  Add-Type -AssemblyName System.Windows.Forms
+# Processo do jogo de um jogador (0 = Jogador 1, 1 = Jogador 2), pela marca que o kit põe na linha de comando.
+function Get-ProcessoJogador([int]$i) {
+  Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match "-Dcontrolify\.debug\.profile=$i(\s|`"|$)" } | Select-Object -First 1
+}
+
+# Janelas dos dois jogadores: @(janela do Jogador 1, janela do Jogador 2); Zero quando o jogador está fechado.
+# Guarda qual jogador é cada processo para consultar a linha de comando só uma vez por jogo aberto.
+$Script:IndicePorPid = @{}
+function Get-JanelasJogadores {
+  Initialize-KitWin32
+  $h = [IntPtr[]]@([IntPtr]::Zero, [IntPtr]::Zero)
+  $procs = @(Get-Process javaw, java -ErrorAction SilentlyContinue)
+  if ($procs.Count -eq 0) { return ,$h }
+  $novos = @($procs | Where-Object { -not $Script:IndicePorPid.ContainsKey($_.Id) })
+  if ($novos.Count -gt 0) {
+    $cim = @(Get-CimInstance Win32_Process -Filter "Name='javaw.exe' OR Name='java.exe'" -ErrorAction SilentlyContinue)
+    foreach ($p in $novos) {
+      $c = $cim | Where-Object { $_.ProcessId -eq $p.Id } | Select-Object -First 1
+      $idx = -1
+      if ($c -and $c.CommandLine -match '-Dcontrolify\.debug\.profile=(\d+)') { $idx = [int]$Matches[1] }
+      $Script:IndicePorPid[$p.Id] = $idx
+    }
+  }
+  foreach ($p in $procs) {
+    $idx = $Script:IndicePorPid[$p.Id]
+    if (($idx -eq 0 -or $idx -eq 1) -and $h[$idx] -eq [IntPtr]::Zero) { $h[$idx] = [KitWin32]::JanelaDoProcesso($p.Id) }
+  }
+  return ,$h
+}
+
+# Posiciona a janela de um jogador na área dele da tela dividida.
+function Set-JanelaJogador([IntPtr]$hwnd, [int]$i, $cfg) {
+  if ($hwnd -eq [IntPtr]::Zero) { return }
   Initialize-KitWin32
   $semBorda = [bool]$cfg.telaCheia
   $rects    = @(Get-RetangulosJogadores $cfg)
   $z = $(if ($semBorda) { [IntPtr](-1) } else { [IntPtr](-2) })
   $flags = $(if ($semBorda) { 0x0040 } else { 0x0044 })
-
-  for ($i = 0; $i -lt 2; $i++) {
-    $hwnd = $jan[$i].MainWindowHandle
-    [void][KitWin32]::ShowWindow($hwnd, 9)
-    # Mantém apenas 1 ícone na barra de tarefas/dock ocultando a 2ª janela como toolwindow.
-    if ($i -eq 1) {
-      $ex2 = [KitWin32]::GetWindowLong($hwnd, -20)
-      $ex2 = ($ex2 -band (-bnot 0x00040000)) -bor 0x00000080
-      [void][KitWin32]::SetWindowLong($hwnd, -20, $ex2)
-    }
-    $x = $rects[$i].X; $y = $rects[$i].Y; $w = $rects[$i].Width; $h = $rects[$i].Height
-    if ($semBorda) {
-      $r = New-Object KitRect
-      $r.left = 0; $r.top = 0; $r.right = $w; $r.bottom = $h
-      $st = [KitWin32]::GetWindowLong($hwnd, -16)
-      $ex = [KitWin32]::GetWindowLong($hwnd, -20)
-      if ([KitWin32]::AdjustWindowRectEx([ref]$r, $st, $false, $ex)) {
-        $x += $r.left; $y += $r.top
-        $ww = $r.right - $r.left; $hh = $r.bottom - $r.top
-        [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $ww, $hh, $flags)
-        continue
-      }
-    }
-    [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $w, $h, $flags)
+  [void][KitWin32]::ShowWindow($hwnd, 9)
+  # Mantém apenas 1 ícone na barra de tarefas/dock ocultando a janela do Jogador 2 como toolwindow.
+  if ($i -eq 1) {
+    $ex2 = [KitWin32]::GetWindowLong($hwnd, -20)
+    $ex2 = ($ex2 -band (-bnot 0x00040000)) -bor 0x00000080
+    [void][KitWin32]::SetWindowLong($hwnd, -20, $ex2)
   }
+  $x = $rects[$i].X; $y = $rects[$i].Y; $w = $rects[$i].Width; $h = $rects[$i].Height
+  if ($semBorda) {
+    $r = New-Object KitRect
+    $r.left = 0; $r.top = 0; $r.right = $w; $r.bottom = $h
+    $st = [KitWin32]::GetWindowLong($hwnd, -16)
+    $ex = [KitWin32]::GetWindowLong($hwnd, -20)
+    if ([KitWin32]::AdjustWindowRectEx([ref]$r, $st, $false, $ex)) {
+      $x += $r.left; $y += $r.top
+      [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $r.right - $r.left, $r.bottom - $r.top, $flags)
+      return
+    }
+  }
+  [void][KitWin32]::SetWindowPos($hwnd, $z, $x, $y, $w, $h, $flags)
+}
+
+function Set-JanelasDivididas($jan, $cfg) {
+  Add-Type -AssemblyName System.Windows.Forms
+  Initialize-KitWin32
+  for ($i = 0; $i -lt 2; $i++) { Set-JanelaJogador ([IntPtr]$jan[$i].MainWindowHandle) $i $cfg }
   for ($i = 0; $i -lt 2; $i++) {
     if ($cfg.jogadores[$i].teclado) { [void][KitWin32]::SetForegroundWindow($jan[$i].MainWindowHandle) }
   }
@@ -843,6 +910,13 @@ function Set-TopoSplitscreen([IntPtr[]]$handles, [bool]$noTopo) {
       [void][KitWin32]::SetWindowPos($h, $z, 0, 0, 0, 0, 0x0013)
     }
   }
+}
+
+# Nome de pasta válido no Windows a partir do nome de um mundo.
+function Get-NomePastaSeguro([string]$nome) {
+  $n = ($nome -replace '[\\/:*?"<>|]', '_').Trim().TrimEnd('.')
+  if (-not $n -or $n -in @('.', '..')) { $n = 'mundo' }
+  return $n
 }
 
 function Write-UpdateLog([string]$texto) {
