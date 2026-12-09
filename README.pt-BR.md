@@ -61,6 +61,8 @@ Jogue Minecraft Java Edition com 2 jogadores no mesmo PC com Windows: tela divid
 4. Clique em **Iniciar 2 jogadores**.
 5. Aperte `F8` a qualquer momento para mostrar ou ocultar o painel.
 
+> O painel segue o idioma do Windows (português ou inglês). Para trocar, clique no botão **EN** / **PT** no canto superior direito do painel, ou clique com o botão direito no ícone da bandeja e escolha **Language: English** ou **Idioma: Português**.
+
 ## O painel
 
 ### Jogadores

@@ -6,7 +6,7 @@ English · [Português (Brasil)](README.pt-BR.md)
 
 Play Minecraft Java Edition with 2 players on one Windows PC: split screen on one monitor, or one game per monitor. The kit uses [Fabric](https://fabricmc.net/) and [Controlify](https://modrinth.com/mod/controlify) for controllers, and a small panel to set everything up.
 
-![MC SplitKit panel, Players tab](docs/img/splitkit-players.png)
+![MC SplitKit panel, Players tab](docs/img/splitkit-players-en.png)
 
 ## Contents
 
@@ -57,11 +57,11 @@ Play Minecraft Java Edition with 2 players on one Windows PC: split screen on on
 
 1. Open the **MC SplitKit** shortcut (or `Jogar Splitscreen.cmd`).
 2. In **Players**, choose the profile and the controller of each player.
-3. In **Game and Screen**, choose the version, the screen mode and the monitors.
+3. In **Setup**, choose the version, the screen mode and the monitors.
 4. Click **Start 2 players**.
 5. Press `F8` at any time to show or hide the panel.
 
-> The panel is in Portuguese for now. This README uses the English meaning of each label.
+> The panel follows the Windows language (English or Portuguese). To switch, click the **PT** / **EN** button at the top right of the panel, or right-click the tray icon and choose **Language: English** or **Idioma: Português**.
 
 ## The panel
 
@@ -69,15 +69,15 @@ Play Minecraft Java Edition with 2 players on one Windows PC: split screen on on
 
 Each player has a profile, a controller and a skin preview. **Keyboard** gives that player the keyboard and mouse. **Open** starts only that player, without closing the other one.
 
-![Players tab](docs/img/splitkit-players.png)
+![Players tab](docs/img/splitkit-players-en.png)
 
 ### Profiles
 
 Offline profiles, each with its own `saves` folder. Add a profile with the **+** button. **Remove** takes it off the list and keeps its saves.
 
-![Profiles tab](docs/img/splitkit-profiles.png)
+![Profiles tab](docs/img/splitkit-profiles-en.png)
 
-### Game and Screen
+### Setup
 
 | Option | What it does |
 | --- | --- |
@@ -89,15 +89,15 @@ Offline profiles, each with its own `saves` folder. Add a profile with the **+**
 | **Lock mouse** | Keeps the mouse inside Player 1's window. |
 | **Controllers** | Looks for controllers and monitors again. |
 | **Windows** | Places the game windows side by side again. |
-| **Update check** | Checks for a new version. |
+| **Update** | Checks for a new version. |
 
-![Game and Screen tab](docs/img/splitkit-game-screen.png)
+![Setup tab](docs/img/splitkit-game-screen-en.png)
 
 ### Saves
 
 Moves the saves of all profiles to another disk. Choose the folders on the left and the destination on the right. The panel checks the disk, the free space and whether Minecraft is closed before it starts. The old folders stay under **Old copies** until you delete them.
 
-![Saves tab](docs/img/splitkit-saves.png)
+![Saves tab](docs/img/splitkit-saves-en.png)
 
 ### Bottom bar
 
@@ -121,7 +121,7 @@ No VPN or virtual LAN program is needed.
 
 ## Updates
 
-When a new version exists, an **Update** button appears at the top of the panel. You can also click **Update check** in **Game and Screen**. Your profiles and settings are kept.
+When a new version exists, an **Update** button appears at the top of the panel. You can also click **Update** in **Setup**. Your profiles and settings are kept.
 
 ## Troubleshooting
 
@@ -130,7 +130,7 @@ When a new version exists, an **Update** button appears at the top of the panel.
 
 1. Connect the controller before you open the game.
 2. Open Minecraft with Fabric once, so Controlify saves the controller.
-3. In **Game and Screen**, click **Controllers**.
+3. In **Setup**, click **Controllers**.
 
 </details>
 
