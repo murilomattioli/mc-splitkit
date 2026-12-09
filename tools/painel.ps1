@@ -205,9 +205,8 @@ $lblVersao = New-Lbl $form "v$Script:KitVersao" 184 20 120 26 $fSub $cMuted
 $lblAtalho = New-Lbl $form 'F8 mostra/oculta' 344 16 300 30 $fSub $cMuted
 $lblAtalho.TextAlign = 'MiddleRight'
 Set-Dica $lblAtalho 'F8 abre ou oculta este HUD por cima do jogo'
-# Troca de idioma: o botão mostra o idioma de destino; a dica fica no próprio idioma de destino.
-$Script:idiomaOutro = $(if ([KitTema]::Idioma -eq 'en') { 'pt' } else { 'en' })
-$btIdioma = New-Btn $form $(if ($Script:idiomaOutro -eq 'en') { 'EN' } else { 'PT' }) 652 12 84 38 $false 'globo' $(if ($Script:idiomaOutro -eq 'en') { 'Switch to English' } else { 'Mudar para português' })
+# Idioma: o botão mostra o idioma atual e abre um menu com os idiomas (cada um no próprio idioma).
+$btIdioma = New-Btn $form $(if ([KitTema]::Idioma -eq 'en') { 'EN' } else { 'PT' }) 652 12 84 38 $false 'globo' 'Idioma · Language'
 $btUpdateTopo = New-Btn $form 'Atualizar' 424 12 220 38 $true 'baixar'
 $btUpdateTopo.Visible = $false
 
@@ -1049,9 +1048,37 @@ $timer.Add_Tick({
 })
 $timer.Start()
 
+# Troca de idioma: menu com os idiomas (o atual marcado) e o aviso de que o painel reabre, na mesma aba.
+function Switch-Idioma([string]$novo) {
+  if ($novo -eq [KitTema]::Idioma) { return }
+  if (Test-MovendoNoPainel) { $form.Show(); Set-Aba 3; $status.ForeColor = $cErro; $status.Text = 'Espere a mudança de saves terminar (ou cancele) antes de fechar.'; return }
+  $cfg | Add-Member -Force -NotePropertyName idioma -NotePropertyValue $novo
+  Save-KitConfig $cfg
+  $aba = 0; for ($t = 0; $t -lt 4; $t++) { if ($pags[$t].Visible) { $aba = $t } }
+  try { $Script:travaPainel.ReleaseMutex() } catch { }
+  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`" -AbaInicial $aba"
+  $Script:sairDeVerdade = $true; $form.Close()
+}
+function Add-ItensIdioma($itens) {
+  foreach ($par in @(@('pt', 'Português (Brasil)'), @('en', 'English'))) {
+    $it = New-Object Windows.Forms.ToolStripMenuItem($par[1])
+    $it.Checked = ($par[0] -eq [KitTema]::Idioma)
+    $cod = $par[0]; $it.Add_Click({ Switch-Idioma $cod }.GetNewClosure())
+    [void]$itens.Add($it)
+  }
+  [void]$itens.Add((New-Object Windows.Forms.ToolStripSeparator))
+  $nota = New-Object Windows.Forms.ToolStripMenuItem('Reabre o painel')
+  $nota.Enabled = $false; [void]$itens.Add($nota)
+}
+$menuIdioma = New-Object Windows.Forms.ContextMenuStrip; Set-TemaMenu $menuIdioma; $menuIdioma.ShowCheckMargin = $true
+Add-ItensIdioma $menuIdioma.Items
+$btIdioma.Add_Click({ $menuIdioma.Show($btIdioma, (New-Object Drawing.Point($btIdioma.Width, ($btIdioma.Height + 4))), [Windows.Forms.ToolStripDropDownDirection]::BelowLeft) })
+
 if ($Captura) {
   $form.Add_Shown({
     $form.Refresh(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents()
+    # MCSK_CAPTURA_MENU=idioma abre o menu de idioma antes da captura (imagens de conferência).
+    if ($env:MCSK_CAPTURA_MENU -eq 'idioma') { $btIdioma.PerformClick(); Start-Sleep -Milliseconds 300; [Windows.Forms.Application]::DoEvents() }
     # Captura da tela (não DrawToBitmap) para mostrar a moldura real do Windows.
     $b = $form.Bounds
     $bmp = New-Object Drawing.Bitmap($b.Width, $b.Height)
@@ -1079,19 +1106,11 @@ $miCentral = $menu.Items.Add('Central (servidor e galeria)')
 $miSair = $menu.Items.Add('Sair')
 $miCentral.Visible = $btCentral.Visible
 $miCentral.Add_Click({ Open-Central })
-# Troca de idioma: cada opção aparece no próprio idioma; o painel reabre para aplicar.
-function Switch-Idioma {
-  if (Test-MovendoNoPainel) { $form.Show(); Set-Aba 3; $status.ForeColor = $cErro; $status.Text = 'Espere a mudança de saves terminar (ou cancele) antes de fechar.'; return }
-  $cfg | Add-Member -Force -NotePropertyName idioma -NotePropertyValue $Script:idiomaOutro
-  Save-KitConfig $cfg
-  try { $Script:travaPainel.ReleaseMutex() } catch { }
-  Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`""
-  $Script:sairDeVerdade = $true; $form.Close()
-}
-$miIdioma = New-Object Windows.Forms.ToolStripMenuItem($(if ($Script:idiomaOutro -eq 'en') { 'Language: English' } else { 'Idioma: Português' }))
+$miIdioma = New-Object Windows.Forms.ToolStripMenuItem('Idioma · Language')
+$miIdioma.DropDown.Renderer = $menuIdioma.Renderer; $miIdioma.DropDown.Font = $fBase
+Add-ItensIdioma $miIdioma.DropDownItems
+$miIdioma.Add_DropDownOpening({ param($s, $e) foreach ($it in $s.DropDownItems) { if ($it.Text) { $it.Text = [KitTema]::Tr($it.Text) } } })
 $menu.Items.Insert($menu.Items.IndexOf($miSair), $miIdioma)
-$miIdioma.Add_Click({ Switch-Idioma })
-$btIdioma.Add_Click({ Switch-Idioma })
 $miJ1.Add_Click({ Start-Jogador 1 })
 $miJ2.Add_Click({ Start-Jogador 2 })
 $tray.ContextMenuStrip = $menu

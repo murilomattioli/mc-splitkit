@@ -529,6 +529,14 @@ public class KitMenuRender : ToolStripProfessionalRenderer {
     using (var p = new Pen(Color.FromArgb(160, 160, 160), KitTema.P)) { p.Alignment = PenAlignment.Inset; e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1); }
   }
   protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+  // Item marcado (ex.: idioma atual): quadrado verde com relevo, no lugar do visto padrão do Windows.
+  protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) {
+    int t = KitTema.P * 6;
+    var r = new Rectangle(e.ImageRectangle.X + (e.ImageRectangle.Width - t) / 2, e.Item.Height / 2 - t / 2, t, t);
+    using (var b = new SolidBrush(Color.FromArgb(85, 255, 85))) e.Graphics.FillRectangle(b, r);
+    using (var b = new SolidBrush(Color.FromArgb(157, 255, 157))) e.Graphics.FillRectangle(b, r.X, r.Y, r.Width, KitTema.P);
+    using (var p = new Pen(Color.Black, KitTema.P)) { p.Alignment = PenAlignment.Inset; e.Graphics.DrawRectangle(p, r); }
+  }
   protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
     if (!e.Item.Selected) return;
     var r = new Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2);
