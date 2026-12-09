@@ -755,13 +755,31 @@ function Start-MinecraftSplitscreen([string]$mc, $cfg, [string]$versao = '', [in
 
 # Tema visual do painel no estilo Minecraft (fonte Monocraft, botões de pedra, caixas,
 # lista com a cabeça da skin). O código fica em tema-minecraft.cs, ao lado deste arquivo.
+# O Windows trava o arquivo da fonte enquanto o painel está aberto. Por isso o painel carrega uma cópia
+# (em %LOCALAPPDATA%\MC-SplitKit\fontes, com o hash no nome) e a atualização pode trocar a fonte do kit.
+# O nome Monocraft-Regular.ttf também evita a fonte antiga, que a v0.1.27 deixava travada durante a atualização.
+function Get-FonteKitCopia {
+  $orig = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\fonts\Monocraft-Regular.ttf'
+  if (-not (Test-Path -LiteralPath $orig)) { return $orig }
+  try {
+    $hash = (Get-FileHash -LiteralPath $orig -Algorithm SHA256).Hash.Substring(0, 12)
+    $pasta = Join-Path $env:LOCALAPPDATA 'MC-SplitKit\fontes'
+    $copia = Join-Path $pasta "Monocraft-$hash.ttf"
+    if (-not (Test-Path -LiteralPath $copia)) {
+      New-Item -ItemType Directory -Force -Path $pasta | Out-Null
+      Copy-Item -LiteralPath $orig -Destination $copia -Force
+    }
+    return $copia
+  } catch { return $orig }
+}
+
 function Initialize-KitTema {
   if (-not ('KitTema' -as [type])) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $cs = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'tema-minecraft.cs'))
     Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition $cs
   }
-  [KitTema]::CarregarFonte((Join-Path (Split-Path -Parent $PSScriptRoot) 'assets\fonts\Monocraft.ttf'))
+  [KitTema]::CarregarFonte((Get-FonteKitCopia))
   [KitSkin]::Pasta = Join-Path $env:LOCALAPPDATA 'MC-SplitKit\skins'
   $idioma = Get-KitIdioma
   $pares = $null
