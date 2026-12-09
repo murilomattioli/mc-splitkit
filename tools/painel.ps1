@@ -21,9 +21,19 @@ using System; using System.Runtime.InteropServices; using System.Windows.Forms;
 public static class KitHotkey {
   [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
   [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string nome);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+  // Mensagem que um segundo painel manda para o que já está aberto: "mostre-se nesta aba".
+  public static readonly int MsgMostrar = RegisterWindowMessage("MC-SplitKit-MostrarPainel");
+  public static void PedirMostrar(int aba) {
+    AllowSetForegroundWindow(-1);
+    PostMessage((IntPtr)0xFFFF, MsgMostrar, (IntPtr)aba, IntPtr.Zero);
+  }
 }
 public class KitForm : Form {
   public event Action HotkeyPressed;
+  public event Action<int> MostrarPedido;
   [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   // Moldura imersiva: barra de título escura com a mesma cor do fundo do painel (Windows 10/11).
@@ -42,6 +52,7 @@ public class KitForm : Form {
   protected override void OnBackColorChanged(EventArgs e) { base.OnBackColorChanged(e); AplicarMoldura(); }
   protected override void WndProc(ref Message m) {
     if (m.Msg == 0x0312 && HotkeyPressed != null) HotkeyPressed();
+    if (m.Msg == KitHotkey.MsgMostrar && MostrarPedido != null) MostrarPedido((int)m.WParam);
     base.WndProc(ref m);
   }
 }
@@ -49,6 +60,16 @@ public class KitForm : Form {
 }
 # Na captura, coordenadas reais de tela para o CopyFromScreen bater com a janela.
 if ($Captura) { [void][KitForm]::SetProcessDPIAware() }
+
+# Um painel só: se já há um aberto, pede para ele aparecer (quando não é em segundo plano) e sai.
+if (-not $Captura) {
+  $Script:travaPainel = New-Object Threading.Mutex($false, 'Local\MC-SplitKit-Painel')
+  $souPainel = try { $Script:travaPainel.WaitOne(0) } catch [Threading.AbandonedMutexException] { $true }
+  if (-not $souPainel) {
+    if (-not $SegundoPlano) { [KitHotkey]::PedirMostrar([Math]::Min([Math]::Max($AbaInicial, 0), 3)) }
+    return
+  }
+}
 
 $cfg = Read-KitConfig
 $mc  = if ($cfg.pastaMinecraft) { $cfg.pastaMinecraft } else { Get-PastaMinecraft }
@@ -835,6 +856,8 @@ function Invoke-AplicarRelease($rel) {
     [void](Install-AtualizacaoRelease $rel $Script:pastaApp)
     [Windows.Forms.MessageBox]::Show($form, "MC SplitKit atualizado para $($rel.Tag). O HUD será reiniciado.", 'Atualização concluída', 'OK', 'Information') | Out-Null
     $Script:sairDeVerdade = $true
+    # Solta a trava de painel único antes, para o painel novo não achar que este ainda está aberto.
+    try { $Script:travaPainel.ReleaseMutex() } catch { }
     Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`""
     $form.Close()
   } catch {
@@ -1048,6 +1071,11 @@ $form.Add_FormClosing({
 
 $form.Add_HandleCreated({ [void][KitHotkey]::RegisterHotKey($form.Handle, 1, 0, 0x77) })
 $form.add_HotkeyPressed({ Switch-Painel })
+$form.add_MostrarPedido({
+  param($aba)
+  Set-Aba $aba
+  if (-not $form.Visible) { Switch-Painel } else { $form.WindowState = 'Normal'; $form.Activate() }
+})
 
 if (-not $SegundoPlano) {
   $updTimer = New-Object Windows.Forms.Timer; $updTimer.Interval = 1200
