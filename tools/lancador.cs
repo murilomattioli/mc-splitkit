@@ -30,7 +30,10 @@ static class LancadorKit {
         AppDomain.CurrentDomain.UnhandledException += (s, e) => { Exception x = e.ExceptionObject as Exception; if (x != null) Registrar(x); };
         using (PowerShell ps = PowerShell.Create()) {
           ps.Runspace = rs;
-          ps.AddCommand(script);
+          // Roda o painel no escopo global, como o "powershell -File": os cliques usam
+          // scriptblocks com GetNewClosure(), que só enxergam funções globais.
+          // Num escopo próprio, cada clique cairia com "Set-Aba is not recognized".
+          ps.AddCommand(script, false);
           // "-Nome valor" vira parâmetro com valor; "-Nome" sozinho vira switch.
           for (int i = 0; i < args.Length; i++) {
             string a = args[i];
