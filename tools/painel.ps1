@@ -17,15 +17,21 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 if (-not ('KitHotkey' -as [type])) {
   Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing @'
-using System; using System.Runtime.InteropServices; using System.Windows.Forms;
+using System; using System.Runtime.InteropServices; using System.Text; using System.Windows.Forms;
 public static class KitHotkey {
   [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
   [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h, int id);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string nome);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   // Mensagem que um segundo painel manda para o que já está aberto: "mostre-se nesta aba".
   public static readonly int MsgMostrar = RegisterWindowMessage("MC-SplitKit-MostrarPainel");
+  // Vai direto para a janela do painel: um broadcast (HWND_BROADCAST) não chega nela quando está oculta,
+  // porque sem ícone na barra de tarefas o WinForms a deixa "com dono", e janela com dono oculta não recebe broadcast.
   public static void PedirMostrar(int aba) {
     AllowSetForegroundWindow(-1);
     PostMessage((IntPtr)0xFFFF, MsgMostrar, (IntPtr)aba, IntPtr.Zero);
@@ -41,6 +47,26 @@ public class KitForm : Form {
   static int Cor(System.Drawing.Color c) { return c.R | (c.G << 8) | (c.B << 16); }
   void AplicarMoldura() {
     if (!IsHandleCreated) return;
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool ligar);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr depois, int x, int y, int w, int hh, uint f);
+  // Traz o painel para a frente de tudo. O Windows só deixa um programa tomar o foco se ele for o "dono" do
+  // foco; o painel demora uns segundos para abrir e perde esse direito. Ligando a entrada à da janela da
+  // frente por um instante, o pedido passa. E reaplica o "sempre visível", que se perde ao ocultar e mostrar.
+  public void Trazer() {
+    if (!IsHandleCreated) return;
+    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+    SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x0013);
+    IntPtr frente = GetForegroundWindow();
+    uint eu = GetCurrentThreadId(), outro = frente == IntPtr.Zero ? 0 : GetWindowThreadProcessId(frente, IntPtr.Zero);
+    bool ligou = outro != 0 && outro != eu && AttachThreadInput(eu, outro, true);
+    BringWindowToTop(Handle); SetForegroundWindow(Handle); Activate();
+    if (ligou) AttachThreadInput(eu, outro, false);
+  }
     int um = 1;
     if (DwmSetWindowAttribute(Handle, 20, ref um, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref um, 4);
     int titulo = Cor(BackColor), texto = Cor(ForeColor), borda = Cor(CorMoldura);
@@ -1044,7 +1070,7 @@ $tray.ContextMenuStrip = $menu
 
 function Switch-Painel {
   if ($form.Visible) { $form.Hide() }
-  else { Set-TravaMouseJanela ([IntPtr]::Zero); $form.Show(); $form.WindowState = 'Normal'; $form.Activate() }
+  else { Set-TravaMouseJanela ([IntPtr]::Zero); $form.Show(); $form.Trazer() }
 }
 
 $miToggle.Add_Click({ Switch-Painel })
@@ -1076,7 +1102,7 @@ $form.add_HotkeyPressed({ Switch-Painel })
 $form.add_MostrarPedido({
   param($aba)
   Set-Aba $aba
-  if (-not $form.Visible) { Switch-Painel } else { $form.WindowState = 'Normal'; $form.Activate() }
+  if (-not $form.Visible) { Switch-Painel } else { $form.Trazer() }
 })
 
 if (-not $SegundoPlano) {
@@ -1085,7 +1111,7 @@ if (-not $SegundoPlano) {
     $updTimer.Stop(); $updTimer.Dispose()
     Test-AtualizacaoRelease
   })
-  $form.Add_Shown({ $updTimer.Start() })
+  $form.Add_Shown({ $form.Trazer(); $updTimer.Start() })
 }
 
 try {
