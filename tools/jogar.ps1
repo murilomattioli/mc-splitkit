@@ -20,8 +20,7 @@ if ($indices.Count -eq 2) {
 }
 
 # Garante que o painel (bandeja + F8) esteja ativo em segundo plano.
-$painelAtivo = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*painel.ps1*' }
-if (-not $painelAtivo) {
+if (-not (Test-PainelAtivo)) {
   Start-Process wscript.exe -ArgumentList "//B //Nologo `"$PSScriptRoot\silencio.vbs`" `"$PSScriptRoot\painel.ps1`" -SegundoPlano"
 }
 

@@ -1,6 +1,18 @@
 ﻿# MC SplitKit - painel HUD em 4 abas (Jogadores, Perfis, Jogo e Tela, Saves) + bandeja + F8.
 param([switch]$Captura, [switch]$SegundoPlano, [int]$AbaInicial = 0)
 . (Join-Path $PSScriptRoot 'common.ps1')
+
+# Aberto pelo PowerShell (atalho antigo, .cmd, atualização)? Reabre pelo "MC SplitKit.exe", que mostra o
+# ícone do kit na barra de tarefas. Se o lançador não compilar, segue aqui mesmo.
+if (-not $Captura -and (Get-Process -Id $PID).ProcessName -eq 'powershell') {
+  $lancador = try { Update-LancadorKit (Split-Path -Parent $PSScriptRoot) } catch { $null }
+  if ($lancador) {
+    $argsLanc = @(); if ($SegundoPlano) { $argsLanc += '-SegundoPlano' }; if ($AbaInicial) { $argsLanc += '-AbaInicial', [string]$AbaInicial }
+    if ($argsLanc.Count) { Start-Process $lancador -ArgumentList $argsLanc } else { Start-Process $lancador }
+    return
+  }
+}
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 if (-not ('KitHotkey' -as [type])) {

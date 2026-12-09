@@ -981,6 +981,30 @@ function Get-ReleaseMaisRecente {
   return $null
 }
 
+# Lançador "MC SplitKit.exe" (tools\lancador.cs): roda o painel com o ícone do kit na barra de tarefas.
+# É compilado aqui mesmo (o .NET Framework do Windows já traz o compilador) e refeito quando o .cs muda.
+function Update-LancadorKit([string]$pastaApp) {
+  $exe = Join-Path $pastaApp 'MC SplitKit.exe'
+  $cs  = Join-Path $PSScriptRoot 'lancador.cs'
+  $ico = Join-Path $pastaApp 'assets\mc-splitkit.ico'
+  if (-not (Test-Path $cs)) { return $null }
+  if ((Test-Path $exe) -and (Get-Item $exe).LastWriteTimeUtc -ge (Get-Item $cs).LastWriteTimeUtc) { return $exe }
+  $par = New-Object CodeDom.Compiler.CompilerParameters
+  $par.GenerateExecutable = $true
+  $par.OutputAssembly = $exe
+  $par.CompilerOptions = '/target:winexe /optimize' + $(if (Test-Path $ico) { " /win32icon:`"$ico`"" } else { '' })
+  foreach ($ref in @('System.dll', 'System.Core.dll', 'System.Windows.Forms.dll', [psobject].Assembly.Location)) { [void]$par.ReferencedAssemblies.Add($ref) }
+  $res = (New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromFile($par, $cs)
+  if ($res.Errors.HasErrors) { throw "Lançador não compilou: $(@($res.Errors | Where-Object { -not $_.IsWarning })[0])" }
+  return $exe
+}
+
+# Painel já aberto? Vale tanto pelo lançador quanto pelo PowerShell (versões antigas e reserva).
+function Test-PainelAtivo {
+  if (Get-Process -Name 'MC SplitKit' -ErrorAction SilentlyContinue) { return $true }
+  return [bool](Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*painel.ps1*' })
+}
+
 function Set-AtalhosKit([string]$pastaApp) {
   $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
   $vbs     = Join-Path $pastaApp 'tools\silencio.vbs'
